@@ -57,8 +57,8 @@ android {
         // estao todos disponiveis no bionic.
         minSdk = 30
         targetSdk = 35
-        versionCode = 37
-        versionName = "0.7.1"
+        versionCode = 38
+        versionName = "0.8.0"
         // O APK traz o conjunto ARMv8.0 (assets/legacy/, NativeLibs.kt).
         buildConfigField("boolean", "LEGACY_SET", (!noLegacy && !uiOnly).toString())
 

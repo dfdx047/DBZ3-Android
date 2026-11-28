@@ -19,6 +19,7 @@ data class GameConfig(
     val resolutionScale: Int = 1,             // dbz3_resolution_scale 1-3 (720p x N; so escalas inteiras)
     // Abaixo de 720p (patches 0055: draw_resolution_percent no Vulkan + atalhos exatos): 100, 75
     // (540p, todos os tamanhos do Budokai 3 exatos) ou 50 (360p). So com resolutionScale = 1.
+    // 150 (0.8) = 1080p, so no Renut (escala 3/2 do render_scale.h); o Xenia so tem escalas inteiras e fica em 720p.
     val resolutionPercent: Int = 100,         // draw_resolution_percent
     // "Tela" (30/10, como no Dragon Burst): a altura que a imagem ocupa na tela (ScreenFit), refeita a cada gravacao.
     val screenRes: Boolean = false,           // swordman_resolution_choice = "screen"
@@ -37,6 +38,7 @@ data class GameConfig(
     val frameInterp: Boolean = false,         // dbz3_frame_interpolation
     val showFps: Boolean = false,             // dbz3_show_fps
     val letterbox: Boolean = true,            // present_letterbox (16:9 com barras / esticar)
+    // Ultrawide (0.8: um interruptor a parte, combina com qualquer resolucao): o jogo desenha na largura da tela.
     val widescreen: Boolean = false,          // dbz3_widescreen (Renut: vista e HUD mais largos, widescreen.cpp)
     // Jogo
     val gameLanguage: Int = 1,                // dbz3_language 1 EN, 2 JP, 3 DE, 4 FR, 5 ES, 6 IT
@@ -69,6 +71,8 @@ data class GameConfig(
     // nativo, docs/renut) em todas as GPUs; o Xenia so quando o jogador o escolhe ("xenos"). Nunca troca sozinho: se o
     // Renut fechar o jogo, o launcher mostra o aviso e, do 2.o crash seguido em diante, pergunta (RenutCrash).
     val renderer: String = "auto",            // swordman_renderer_choice auto|renut|xenos
+    // Renut: afinidade de CPU (0 = livre, 1 = nucleos grandes, 2 = principal no mais rapido + render nos outros).
+    val renutCores: Int = 1,                  // swordman_renut_cores 0-2
 ) {
     /** O jogo arranca no Renut com estas opcoes. */
     val useRenut: Boolean get() = renderer != "xenos"
@@ -93,7 +97,7 @@ data class GameConfig(
         // So escalas inteiras: o renderizador nao suporta 1.5x. 4x ficou de fora (memoria
         // demais para um telemovel: o buffer de resolves escalados e 512 MB x escala^2).
         "dbz3_resolution_scale" to resolutionScale.coerceIn(1, MAX_RESOLUTION_SCALE),
-        "draw_resolution_percent" to effectivePercent,
+        "draw_resolution_percent" to effectivePercent.coerceAtMost(100),
         "dbz3_present_effect" to presentEffect,
         "dbz3_fsr_render" to fsrRender,
         "dbz3_fsr_sharpness" to fsrSharpness.coerceIn(0.0, 2.0),
@@ -109,7 +113,7 @@ data class GameConfig(
         "dbz3_frameskip" to if (!frameInterp && frameCap in 1..30) 1 else 0,
         "dbz3_frame_interpolation" to frameInterp,
         "dbz3_show_fps" to showFps,
-        "present_letterbox" to letterbox,
+        "present_letterbox" to keepAspect,
         "dbz3_language" to gameLanguage.coerceIn(1, 6),
         "dbz3_tag_team_enabled" to tagTeam,
         "dbz3_online_enabled" to online,
@@ -137,33 +141,41 @@ data class GameConfig(
         "vulkan_sparse_shared_memory" to false,
         "swordman_renderer" to if (useRenut) "renut" else "xenos",
         "swordman_renderer_choice" to renderer,
+        "swordman_renut_cores" to renutCores.coerceIn(0, 2),
         "sa2_render_height_handheld" to renutHeight,
         "swordman_resolution_choice" to if (screenRes && resolutionScale == 1) "screen" else "",
         // A proporcao no Renut (present.cpp): a mesma escolha do present_letterbox do Xenia.
-        "swordman_aspect" to if (letterbox) "original" else "stretch",
+        "swordman_aspect" to if (keepAspect) "original" else "stretch",
         // O mesmo para a camada do jogo (HUB, Gateway, Tag Team...): sem isto ela assume 16:9 com barras.
-        "dbz3_aspect" to if (letterbox) "keep" else "stretch",
+        "dbz3_aspect" to if (keepAspect) "keep" else "stretch",
         "dbz3_widescreen" to wideOn,
     )
 
-    /** O widescreen nos dois jogos (widescreen.cpp), com o Renut e a escolha Widescreen (que guarda letterbox = true). */
-    val wideOn: Boolean get() = widescreen && wideAvailable && letterbox
+    /**
+     * O ultrawide nos dois jogos (widescreen.cpp), so com o Renut. Desde a 0.8 e um interruptor separado da proporcao:
+     * ligado, o jogo desenha na largura da tela (nada esticado) e a proporcao escolhida (Original/Esticar) so volta a
+     * valer quando ele for desligado.
+     */
+    val wideOn: Boolean get() = widescreen && wideAvailable
     val wideAvailable: Boolean get() = useRenut
 
-    /** Imagem: 0 Original 16:9, 1 Esticar, 2 Widescreen. */
-    val imageMode: Int get() = when {
-        !letterbox -> 1
-        widescreen && wideAvailable -> 2
-        else -> 0
-    }
+    /** A imagem que vai para a tela mantem a forma: Original, ou o ultrawide (que ja tem a forma da tela). */
+    val keepAspect: Boolean get() = letterbox || wideOn
 
-    fun withImageMode(mode: Int): GameConfig = copy(letterbox = mode != 1, widescreen = mode == 2)
+    /** Os valores do toml que mudam com a proporcao e o ultrawide (o menu do jogo aplica-os ao vivo). */
+    fun aspectToml(): Map<String, String> = mapOf(
+        "present_letterbox" to keepAspect.toString(),
+        "swordman_aspect" to if (keepAspect) "original" else "stretch",
+        "dbz3_aspect" to if (keepAspect) "keep" else "stretch",
+        "dbz3_widescreen" to wideOn.toString(),
+    )
 
     /** Percentagem que o jogo usa: abaixo de 100 so a 1x. */
     val effectivePercent: Int
         get() = when {
             resolutionScale > 1 -> 100
             screenRes -> ScreenFit.xeniaPercent(letterbox)
+            resolutionPercent == PERCENT_1080 -> if (useRenut) PERCENT_1080 else 100
             else -> resolutionPercent.let { if (it in PERCENTS) it else 100 }
         }
 
@@ -175,18 +187,25 @@ data class GameConfig(
         else resolutionScale to effectivePercent
 
     /**
-     * Predefinicao das GPUs Mali (RG Cube, 17/10): 540p e os efeitos do jogo desligados dao 60 FPS
-     * na luta (GPU 11-18 ms; a 720p com efeitos eram ~30 ms). So mexe na resolucao se estava em
-     * 720p 1x.
+     * Predefinicao inicial conforme o tier da GPU (Mali, Adreno ou Xclipse):
+     * - LOW (Mali-G52/G57, Adreno 610/618/619): 540p (ou Tela em telas pequenas), efeitos do jogo e MSAA desligados;
+     *   em Mali Bifrost (G52, Vulkan 1.1) tambem 30 FPS e modo emulado (Xenia) para evitar falha de arranque no Renut.
+     * - MID / HIGH (Mali-G77/G610/G615/Immortalis, Adreno 650+, Xclipse 530/9xx): mantem 720p e 60 FPS.
      */
-    fun withMaliPreset(): GameConfig = copy(
-        resolutionPercent = if (resolutionScale == 1 && resolutionPercent == 100) 75 else resolutionPercent,
-        // Tela pequena (RG Cube, 720x720: a imagem tem 405 linhas): a "Tela" (30/10).
-        screenRes = screenRes || (resolutionScale == 1 && resolutionPercent == 100 && ScreenFit.small()),
-        fxBloom = false,
-        fxDof = false,
-        fxFxaa = false,
-    )
+    fun withGpuPreset(profile: com.dfdx047.dragonfury.drivers.GpuProfile): GameConfig {
+        if (profile.tier != com.dfdx047.dragonfury.drivers.GpuTier.LOW) return this
+        val defaultRes = resolutionScale == 1 && resolutionPercent == 100
+        return copy(
+            resolutionPercent = if (defaultRes) 75 else resolutionPercent,
+            screenRes = screenRes || (defaultRes && ScreenFit.small()),
+            frameCap = if (profile.isBifrost) 30 else frameCap,
+            renderer = if (profile.isBifrost && renderer == "auto") "xenos" else renderer,
+            msaa2x = false,
+            fxBloom = false,
+            fxDof = false,
+            fxFxaa = false,
+        )
+    }
 
     fun withResolution(choice: Pair<Int, Int>): GameConfig =
         if (choice.second == SCREEN_PERCENT) copy(resolutionScale = 1, resolutionPercent = 100, screenRes = true)
@@ -196,6 +215,8 @@ data class GameConfig(
     companion object {
         /** Abaixo de 720p: 75% (960x540) e 50% (640x360) dao os tamanhos do jogo sem arredondar. */
         val PERCENTS = listOf(50, 75, 100)
+        /** 1080p (0.8): 1,5 x 720p, so no Renut. Gravado como sa2_render_height_handheld = 1080. */
+        const val PERCENT_1080 = 150
         /** A "Tela" na lista de resolucoes (resolutionChoice = 1 to SCREEN_PERCENT). */
         const val SCREEN_PERCENT = 0
         val EFFECTS = listOf("bilinear", "cas", "fsr")
@@ -225,7 +246,11 @@ data class GameConfig(
             }
             return GameConfig(
                 resolutionScale = int("dbz3_resolution_scale", d.resolutionScale).coerceIn(1, MAX_RESOLUTION_SCALE),
-                resolutionPercent = int("draw_resolution_percent", d.resolutionPercent).let { if (it in PERCENTS) it else 100 },
+                resolutionPercent = int("draw_resolution_percent", d.resolutionPercent).let { if (it in PERCENTS) it else 100 }.let {
+                    // O 1080p so existe no Renut: o toml guarda-o na altura do Renut (o Xenia le 100%).
+                    if (it == 100 && int("dbz3_resolution_scale", 1) == 1 && int("sa2_render_height_handheld", 720) == 1080 &&
+                        str("swordman_resolution_choice", "") != "screen") PERCENT_1080 else it
+                },
                 screenRes = str("swordman_resolution_choice", "") == "screen",
                 // fsr3/dlss vindos do PC caem para o FSR 1, que funciona no Vulkan.
                 presentEffect = str("dbz3_present_effect", d.presentEffect).let { if (it in EFFECTS) it else "bilinear" },
@@ -265,6 +290,7 @@ data class GameConfig(
                 fxDof = bool("dbz3_fx_dof", d.fxDof),
                 fxFxaa = bool("dbz3_fx_fxaa", d.fxFxaa),
                 renderer = str("swordman_renderer_choice", d.renderer).let { if (it in RENDERERS) it else "auto" },
+                renutCores = int("swordman_renut_cores", d.renutCores).coerceIn(0, 2),
             )
         }
 

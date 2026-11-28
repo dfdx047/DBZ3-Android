@@ -173,23 +173,36 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     @JvmName("changeTouchMode")
     fun setTouchMode(v: com.dfdx047.dragonfury.data.TouchMode) { touchMode = v; prefs.touchMode = v }
 
-    var touchEnabled by mutableStateOf(prefs.touchEnabled)
+    var rightStick by mutableStateOf(prefs.rightStick)
         private set
-    // JvmName: evita o conflito com o setter privado da propriedade (mesma assinatura JVM).
-    @JvmName("changeTouchEnabled")
-    fun setTouchEnabled(v: Boolean) { touchEnabled = v; prefs.touchEnabled = v }
-
-    var touchHideWithPad by mutableStateOf(prefs.touchHideWithPad)
-        private set
-    // JvmName: evita o conflito com o setter privado da propriedade (mesma assinatura JVM).
-    @JvmName("changeTouchHideWithPad")
-    fun setTouchHideWithPad(v: Boolean) { touchHideWithPad = v; prefs.touchHideWithPad = v }
+    @JvmName("changeRightStick")
+    fun setRightStick(v: Boolean) { rightStick = v; prefs.rightStick = v }
 
     var touchHaptics by mutableStateOf(prefs.touchHaptics)
         private set
     // JvmName: evita o conflito com o setter privado da propriedade (mesma assinatura JVM).
     @JvmName("changeTouchHaptics")
     fun setTouchHaptics(v: Boolean) { touchHaptics = v; prefs.touchHaptics = v }
+
+    /** Toque Pro (0.8): o modo e os ajustes do controle na tela. */
+    var touchTuning by mutableStateOf(prefs.touchTuning)
+        private set
+
+    fun updateTouchTuning(t: com.dfdx047.dragonfury.data.TouchTuning) {
+        prefs.touchTuning = t
+        touchTuning = prefs.touchTuning
+        touchHaptics = prefs.touchHaptics
+    }
+
+    /** Troca de modo: o Personalizado volta aos valores guardados, ou parte do modo atual na primeira vez. */
+    fun selectTouchPreset(p: com.dfdx047.dragonfury.data.TouchPreset) {
+        val next = if (p == com.dfdx047.dragonfury.data.TouchPreset.CUSTOM && !prefs.hasCustomTouchTuning) {
+            touchTuning.copy(preset = p, haptic = if (touchTuning.haptic == com.dfdx047.dragonfury.data.Haptic.OFF) com.dfdx047.dragonfury.data.Haptic.LIGHT else touchTuning.haptic)
+        } else {
+            com.dfdx047.dragonfury.data.TouchTuning.preset(p, prefs.customTouchTuning)
+        }
+        updateTouchTuning(next)
+    }
 
     var touchOpacity by mutableStateOf(prefs.touchOpacity)
         private set
@@ -732,8 +745,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // --------------------------------------------------------------- drivers
+    val gpuProfile = DriverRepository.gpuProfile()
     val isAdreno = DriverRepository.isAdreno()
     val isMali = DriverRepository.isMali()
+    val isXclipse = DriverRepository.isXclipse()
     val socName = DriverRepository.socName()
     var installedDrivers by mutableStateOf<List<InstalledDriver>>(emptyList())
         private set
@@ -750,22 +765,6 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var driverReleasesError by mutableStateOf(false)
         private set
-    /**
-     * Aviso de primeiro arranque (GPUs e drivers). Mostrado uma vez a todos; tambem se
-     * abre pelo Sobre. Substitui o antigo aviso do Turnip (o texto ja fala do Turnip).
-     */
-    var showGpuNotice by mutableStateOf(!prefs.gpuNoticeShown)
-        private set
-
-    fun openGpuNotice() {
-        showGpuNotice = true
-    }
-
-    fun dismissGpuNotice() {
-        showGpuNotice = false
-        prefs.gpuNoticeShown = true
-        prefs.turnipNoticeShown = true
-    }
 
     fun refreshDrivers() {
         viewModelScope.launch(Dispatchers.IO) {
@@ -978,11 +977,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 c = c.copy(rtDirect = true)
                 prefs.rtDirectMigrated = true
             }
-            // Mali: uma vez (primeiro arranque ou ao atualizar), 540p e efeitos desligados.
-            // Depois o usuario pode mudar a vontade.
-            if (!prefs.maliPresetApplied) {
-                if (DriverRepository.isMali()) c = c.withMaliPreset().copy(rtDirect = true)
-                prefs.maliPresetApplied = true
+            // Predefinicao inicial por tier da GPU (Mali Low/Mid/High, Adreno Low/Mid/High, Xclipse):
+            // aplica uma vez; depois o usuario pode mudar a vontade.
+            if (!prefs.gpuPresetApplied) {
+                c = c.withGpuPreset(gpuProfile).copy(rtDirect = true)
+                prefs.gpuPresetApplied = true
             }
             // 0.6.1: bilinear passa a ser o filtro padrao (o AMD FSR custa muito desempenho).
             if (!prefs.bilinearMigrated) {

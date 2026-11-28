@@ -167,7 +167,7 @@ Sobre la red:
 
 El repositorio contiene el proyecto Android y los parches, no el juego ni el código generado.
 
-1. Clona este repositorio en `~/AndroidStudioProjects/DBZ3-Android`.
+1. Clona este repositorio en `~/AndroidStudioProjects/DragonFury`.
 2. Pon el ReXGlue SDK v0.10 en `external/rexglue-sdk-0.10` y el
    [proyecto original](https://github.com/novapowers0/DBZ-Budokai-3-HD-Collection) en
    `external/dbz3`, con `generated/` producido por el codegen de ReXGlue a partir de tu

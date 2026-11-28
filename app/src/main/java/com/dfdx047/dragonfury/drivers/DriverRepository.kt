@@ -47,28 +47,17 @@ object DriverRepository {
         DriverSource("K11MCH1", "AdrenoToolsDrivers", "K11MCH1 — AdrenoTools Drivers"),
     )
 
-    /** Adreno (Qualcomm)? Os drivers Turnip so servem para Adreno. */
-    fun isAdreno(): Boolean {
-        val soc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MANUFACTURER else ""
-        return soc.equals("QTI", true) || soc.contains("qualcomm", true) ||
-            Build.HARDWARE.contains("qcom", true) || Build.BOARD.contains("msm", true) ||
-            Build.BOARD.contains("sm8", true)
-    }
+    /** Perfil completo da GPU (Mali, Adreno, Xclipse + tier). */
+    fun gpuProfile(forceRefresh: Boolean = false): GpuProfile = GpuDetector.detect(forceRefresh)
 
-    /**
-     * GPU Mali (Arm)? O driver do kernel da Mali cria /dev/mali0; sem acesso a ele, o fabricante
-     * do SoC (MediaTek e Unisoc usam Mali; os Exynos novos tem Xclipse, por isso ficam de fora).
-     */
-    fun isMali(): Boolean {
-        if (isAdreno()) return false
-        if (java.io.File("/dev/mali0").exists() || java.io.File("/sys/class/misc/mali0").exists()) {
-            return true
-        }
-        val soc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MANUFACTURER else ""
-        return soc.contains("mediatek", true) || soc.contains("spreadtrum", true) ||
-            soc.contains("unisoc", true) || Build.HARDWARE.startsWith("mt", true) ||
-            Build.HARDWARE.startsWith("ums", true)
-    }
+    /** Adreno (Qualcomm)? Os drivers Turnip so servem para Adreno. */
+    fun isAdreno(): Boolean = gpuProfile().vendor == GpuVendor.ADRENO
+
+    /** GPU Mali / Immortalis (Arm)? */
+    fun isMali(): Boolean = gpuProfile().vendor == GpuVendor.MALI
+
+    /** GPU Samsung Xclipse (AMD RDNA mobile)? */
+    fun isXclipse(): Boolean = gpuProfile().vendor == GpuVendor.XCLIPSE
 
     fun socName(): String =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}" else Build.HARDWARE

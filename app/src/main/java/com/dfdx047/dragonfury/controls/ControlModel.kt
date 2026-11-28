@@ -29,7 +29,7 @@ sealed class ControlAction {
     data class Sequence(val steps: List<MacroStep>, val holdLast: Boolean) : ControlAction()
 }
 
-enum class ElementKind { BUTTON, STICK, DPAD }
+enum class ElementKind { BUTTON, STICK, RIGHT_STICK, DPAD }
 
 /** Icone desenhado no botao (estilo Dragon Fury). */
 enum class ControlIcon(val drawable: Int) {
@@ -118,6 +118,9 @@ object GameActions {
         Triple("swap", ControlAction.Press(setOf(PadInput.BACK)), ControlIcon.SWAP),
     )
 
+    fun defaultRightStick(): ControlElement =
+        ControlElement("rstick", ElementKind.RIGHT_STICK, ControlAction.Press(emptySet()), ControlIcon.MACRO, "R", 0.56f, 0.78f, 118f)
+
     fun defaultLayout(): ControlLayout {
         val cx = 0.875f
         val cy = 0.68f
@@ -125,6 +128,7 @@ object GameActions {
             listOf(
                 ControlElement("stick", ElementKind.STICK, ControlAction.Press(emptySet()), ControlIcon.MACRO, "", 0.15f, 0.66f, 150f),
                 ControlElement("dpad", ElementKind.DPAD, ControlAction.Press(emptySet()), ControlIcon.MACRO, "", 0.15f, 0.66f, 150f),
+                defaultRightStick(),
                 ControlElement("punch", ElementKind.BUTTON, ControlAction.Press(PUNCH), ControlIcon.PUNCH, "X", cx - 0.075f, cy, 62f),
                 ControlElement("kick", ElementKind.BUTTON, ControlAction.Press(KICK), ControlIcon.KICK, "Y", cx, cy - 0.18f, 62f),
                 ControlElement("ki", ElementKind.BUTTON, ControlAction.Press(KI), ControlIcon.KI, "B", cx + 0.075f, cy, 62f),
@@ -193,6 +197,7 @@ object GameActions {
                 ControlElement("stick", ElementKind.STICK, ControlAction.Press(emptySet()), ControlIcon.MACRO, "", 0.15f, 0.66f, 150f),
                 ControlElement("dpad", ElementKind.DPAD, ControlAction.Press(emptySet()), ControlIcon.MACRO, "D-pad", 0.15f, 0.66f, 150f,
                     visible = false),
+                defaultRightStick(),
                 pad("u_x", PadInput.X, cx - 0.075f, cy, 60f),
                 pad("u_y", PadInput.Y, cx, cy - 0.18f, 60f),
                 pad("u_b", PadInput.B, cx + 0.075f, cy, 60f),
@@ -259,7 +264,12 @@ object ControlLayoutStore {
                 val fresh = GameActions.defaultMenuLayout()
                 return fresh.copy(elements = fresh.elements.map { it.copy(opacity = opacity) })
             }
-            saved.copy(menu = kind != LayoutKind.GAMEPLAY, map = kind == LayoutKind.MAP)
+            var normalized = saved.copy(menu = kind != LayoutKind.GAMEPLAY, map = kind == LayoutKind.MAP)
+            // Garante que layouts gravados antes do 2o analogico ganhem o elemento rstick automaticamente.
+            if (kind != LayoutKind.MENU && normalized.elements.none { it.kind == ElementKind.RIGHT_STICK }) {
+                normalized = normalized.copy(elements = normalized.elements + GameActions.defaultRightStick())
+            }
+            normalized
         } catch (e: Exception) {
             GameActions.defaultLayout(kind)
         }

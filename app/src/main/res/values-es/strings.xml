@@ -116,7 +116,7 @@
     <string name="textures_subtitle">Packs de texturas HD, mismo formato que la versión de PC</string>
     <string name="textures_enabled">Usar packs de texturas</string>
     <string name="textures_enabled_sub">Desactívalo para comparar con las texturas originales.</string>
-    <string name="textures_install_zip">Instalar pack (.zip)</string>
+    <string name="textures_install_zip">Instalar .zip</string>
     <string name="textures_add_images">Añadir imágenes</string>
     <string name="textures_validate">Comprobar todos los packs</string>
     <string name="textures_rules_title">Archivos aceptados</string>
@@ -156,7 +156,7 @@
     <string name="cheats_soon_text">Estos aún requieren ingeniería inversa de la partida guardada (máscara de cápsulas, zeni, escenarios).</string>
     <string name="drivers_device">Este dispositivo</string>
     <string name="drivers_adreno_hint">GPU Adreno: se admiten los drivers Turnip (Mesa). En el Snapdragon 8 Elite, Turnip elimina la neblina y los bordes verdes del driver de Qualcomm.</string>
-    <string name="drivers_not_adreno">No es una GPU Adreno: los drivers personalizados no se aplican, se usa el driver del sistema.</string>
+    <string name="drivers_not_adreno">No es una GPU Adreno: los drivers Turnip no se aplican aquí, se usa el del sistema.</string>
     <string name="drivers_active_title">Driver en uso</string>
     <string name="drivers_use_system">Usar driver del sistema</string>
     <string name="drivers_import">Importar .zip / .so</string>
@@ -190,7 +190,7 @@
     <string name="settings_show_fps">Mostrar contador de FPS</string>
     <string name="settings_image">Imagen</string>
     <string name="settings_filter">Filtro de escalado</string>
-    <string name="settings_filter_sub">Cómo se escala la imagen a la pantalla.</string>
+    <string name="settings_filter_sub">Cómo se amplía la imagen a la pantalla. Bilineal es el más ligero. AMD CAS da más nitidez. AMD FSR 1 amplía con bordes más nítidos (más pesado). No se ofrecen FSR 3 ni DLSS: en Vulkan el FSR 3 no tiene datos de movimiento y DLSS es solo PC/NVIDIA.</string>
     <string name="settings_fsr_mode">FSR \"más FPS\"</string>
     <string name="settings_fsr_mode_sub">Renderiza por debajo de la resolución interna y FSR la escala.</string>
     <string name="settings_fsr_mode_no_effect">Solo tiene efecto con resolución interna 2x o superior.</string>
@@ -213,7 +213,7 @@
     <string name="settings_aspect">Relación de aspecto</string>
     <string name="settings_aspect_mode">Imagen</string>
     <string name="aspect_original">Original 16:9</string>
-    <string name="aspect_stretch">Estirar para llenar</string>
+    <string name="aspect_stretch">Estirar</string>
     <string name="settings_widescreen_note">Widescreen (Renut): en pantallas más anchas que 16:9 la cámara muestra más a los lados y el HUD va a los bordes, sin estirar. En una pantalla 16:9 queda igual que Original.</string>
     <string name="settings_audio">Audio</string>
     <string name="settings_volume">Volumen</string>
@@ -360,7 +360,7 @@
     <string name="tab_controls">Controles</string>
     <string name="perf_frameskip">Modo 30 FPS (frameskip)</string>
     <string name="perf_frameskip_sub">El juego sigue a velocidad normal, pero solo se dibuja uno de cada dos frames: más o menos la mitad del trabajo de GPU. Recomendado para GPU Mali.</string>
-    <string name="perf_resolution_sub">El juego renderiza a esta resolución: 720p × 1-3, o por debajo de 720p (540p, 360p) para GPU débiles. 1080p no se ofrece (necesitaría una escala de 1,5x).</string>
+    <string name="perf_resolution_sub">La altura a la que se dibuja el juego. Menor pesa menos en la GPU, mayor se ve más nítido. Pantalla sigue tu display. 1080p solo con Renut. 1440p y 2160p usan mucha más memoria de GPU y calientan el teléfono.</string>
     <string name="perf_resolution_mem">2x y 3x necesitan mucha más memoria de GPU. En GPU Mali mantén 1x.</string>
     <string name="perf_effects_title">Efectos del juego</string>
     <string name="perf_effects_sub">Desactivarlos ayuda a las GPU débiles (como Mali).</string>

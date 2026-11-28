@@ -15,14 +15,23 @@ sealed class MItem {
     abstract val label: String
     open val enabled: Boolean get() = true
     open val selectable: Boolean get() = true
+    /** Explicacao atras do "?" ao lado do titulo (0.8: nada de legendas corridas no menu). */
+    open val hint: String? get() = null
 
-    class Toggle(override val label: String, val value: Boolean, override val enabled: Boolean = true, val set: (Boolean) -> Unit) : MItem()
+    class Toggle(
+        override val label: String,
+        val value: Boolean,
+        override val enabled: Boolean = true,
+        override val hint: String? = null,
+        val set: (Boolean) -> Unit,
+    ) : MItem()
 
     class Choice(
         override val label: String,
         val options: List<String>,
         val index: Int,
         override val enabled: Boolean = true,
+        override val hint: String? = null,
         val set: (Int) -> Unit,
     ) : MItem()
 
@@ -33,6 +42,7 @@ sealed class MItem {
         val step: Float,
         val format: (Float) -> String,
         override val enabled: Boolean = true,
+        override val hint: String? = null,
         val set: (Float) -> Unit,
     ) : MItem()
 
@@ -41,6 +51,7 @@ sealed class MItem {
         override val enabled: Boolean = true,
         val accent: Boolean = false,
         val detail: String? = null,
+        override val hint: String? = null,
         val run: () -> Unit,
     ) : MItem()
 
@@ -56,6 +67,8 @@ sealed class MItem {
 class MenuNav {
     val tab = mutableIntStateOf(0)
     val row = mutableIntStateOf(0)
+    /** O ultimo uso foi do comando (ou teclado): so entao a linha selecionada ganha a borda. Um toque apaga. */
+    val padActive = androidx.compose.runtime.mutableStateOf(false)
     var tabCount = 1
     var items: List<MItem> = emptyList()
         set(v) {
@@ -143,6 +156,7 @@ class MenuNav {
      */
     fun onKey(e: KeyEvent): Boolean {
         val down = e.action == KeyEvent.ACTION_DOWN
+        if (down) padActive.value = true
         when (e.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> if (down) move(-1)
             KeyEvent.KEYCODE_DPAD_DOWN -> if (down) move(1)
@@ -172,6 +186,7 @@ class MenuNav {
         val joystick = e.source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK ||
             e.source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD
         if (!joystick || e.actionMasked != MotionEvent.ACTION_MOVE) return false
+        padActive.value = true
         fun dir(v: Float, threshold: Float) = when {
             v > threshold -> 1
             v < -threshold -> -1

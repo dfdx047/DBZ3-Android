@@ -33,10 +33,14 @@ class HelperEngine {
     private val sequences = HashMap<String, Running>()
     private var stickX = 0f
     private var stickY = 0f
+    private var rightStickX = 0f
+    private var rightStickY = 0f
 
     private val sent = HashSet<PadInput>()
     private var sentLx = 0f
     private var sentLy = 0f
+    private var sentRx = 0f
+    private var sentRy = 0f
     private var running = false
     @Volatile private var side = NativeGameState.SIDE_UNKNOWN
 
@@ -44,7 +48,7 @@ class HelperEngine {
     @Volatile var menuOpen = false
         set(value) {
             field = value
-            handler.post { step() }
+            handler.post { step(advanceSequences = false) }
         }
 
     /** Pausar tambem enquanto o menu rapido do port (Back+Start) estiver aberto. */
@@ -106,9 +110,11 @@ class HelperEngine {
             sequences.clear()
             stickX = 0f
             stickY = 0f
+            rightStickX = 0f
+            rightStickY = 0f
         }
         handler.removeCallbacks(tick)
-        handler.post { flush(emptySet(), 0f, 0f) }
+        handler.post { flush(emptySet(), 0f, 0f, 0f, 0f) }
     }
 
     fun release() {
@@ -123,8 +129,8 @@ class HelperEngine {
                 is ControlAction.Sequence -> if (action.steps.isNotEmpty()) sequences[id] = Running(action.steps, action.holdLast)
             }
         }
-        // Resposta imediata para botoes simples (nao espera pelo proximo tick).
-        if (action is ControlAction.Press) handler.post { step() }
+        // Resposta imediata para botoes simples sem adiantar frames de sequencias em curso.
+        if (action is ControlAction.Press) handler.post { step(advanceSequences = false) }
     }
 
     fun releaseElement(id: String) {
@@ -136,7 +142,7 @@ class HelperEngine {
                 if (seq.holdLast && seq.index >= seq.steps.size - 1) sequences.remove(id)
             }
         }
-        handler.post { step() }
+        handler.post { step(advanceSequences = false) }
     }
 
     fun setStick(x: Float, y: Float) {
@@ -146,35 +152,46 @@ class HelperEngine {
         }
     }
 
+    fun setRightStick(x: Float, y: Float) {
+        synchronized(lock) {
+            rightStickX = x.coerceIn(-1f, 1f)
+            rightStickY = y.coerceIn(-1f, 1f)
+        }
+    }
+
     /** Uma "pressao" da direcao do D-pad do ecra (ou do analogico em modo digital). */
     fun setDpad(id: String, inputs: Set<PadInput>) {
         synchronized(lock) {
             if (inputs.isEmpty()) held.remove(id) else held[id] = inputs
         }
-        handler.post { step() }
+        handler.post { step(advanceSequences = false) }
     }
 
-    private fun step() {
+    private fun step(advanceSequences: Boolean = true) {
         paused = NativeGameState.syncPause(menuOpen, pauseQuickMenu)
         side = NativeGameState.p1Side()
-        if (!paused) {
+        if (!paused && advanceSequences) {
             trackBattle(NativeGameState.fightFlag())
             trackMap(NativeGameState.mapFlag())
         }
-        diag?.let { d ->
-            if (++diagTicks >= 30) {
-                diagTicks = 0
-                fightDumpPath?.let { NativeGameState.dumpFight(it, 0) }
-                val line = NativeGameState.battleDebug() ?: ""
-                if (line != diagLast) {
-                    diagLast = line
-                    d("$line layout=${if (onMap) "mapa" else if (inBattle) "luta" else "menus"}${if (paused) " (pausa)" else ""}")
+        if (advanceSequences) {
+            diag?.let { d ->
+                if (++diagTicks >= 30) {
+                    diagTicks = 0
+                    fightDumpPath?.let { NativeGameState.dumpFight(it, 0) }
+                    val line = NativeGameState.battleDebug() ?: ""
+                    if (line != diagLast) {
+                        diagLast = line
+                        d("$line layout=${if (onMap) "mapa" else if (inBattle) "luta" else "menus"}${if (paused) " (pausa)" else ""}")
+                    }
                 }
             }
         }
         val wanted = HashSet<PadInput>()
         val lx: Float
         val ly: Float
+        val rx: Float
+        val ry: Float
         synchronized(lock) {
             held.values.forEach { wanted.addAll(it) }
             val it = sequences.entries.iterator()
@@ -186,6 +203,7 @@ class HelperEngine {
                 }
                 val stepNow = seq.steps[seq.index]
                 wanted.addAll(stepNow.inputs)
+                if (!advanceSequences) continue
                 val last = seq.index == seq.steps.size - 1
                 if (last && seq.holdLast && !seq.released) continue // segura ate soltar
                 seq.framesLeft--
@@ -196,8 +214,10 @@ class HelperEngine {
             }
             lx = stickX
             ly = stickY
+            rx = rightStickX
+            ry = rightStickY
         }
-        flush(resolveRelative(wanted), lx, ly)
+        flush(resolveRelative(wanted), lx, ly, rx, ry)
     }
 
     private fun trackBattle(flag: Int) {
@@ -246,7 +266,7 @@ class HelperEngine {
         return out
     }
 
-    private fun flush(wanted: Set<PadInput>, lx: Float, ly: Float) {
+    private fun flush(wanted: Set<PadInput>, lx: Float, ly: Float, rx: Float, ry: Float) {
         if (!DragonFuryPad.isAttached()) {
             sent.clear()
             return
@@ -268,6 +288,14 @@ class HelperEngine {
         if (ly != sentLy) {
             DragonFuryPad.axis(1, ly)
             sentLy = ly
+        }
+        if (rx != sentRx) {
+            DragonFuryPad.axis(2, rx)
+            sentRx = rx
+        }
+        if (ry != sentRy) {
+            DragonFuryPad.axis(3, ry)
+            sentRy = ry
         }
     }
 

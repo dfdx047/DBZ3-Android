@@ -178,6 +178,11 @@ class GameOverlay(private val activity: Activity) : InputManager.InputDeviceList
                     engine.setStick(x, y)
                 }
 
+                override fun onRightStick(x: Float, y: Float) {
+                    ensurePad()
+                    engine.setRightStick(x, y)
+                }
+
                 override fun onDpad(element: ControlElement, inputs: Set<PadInput>) {
                     ensurePad()
                     engine.setDpad(element.id, inputs)
@@ -192,8 +197,8 @@ class GameOverlay(private val activity: Activity) : InputManager.InputDeviceList
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
 
-        // Engrenagem (canto de cima a esquerda): menu dos controles.
-        val g = roundButton(R.drawable.ic_btn_menu, R.string.ingame_title) { setScreen(InGameScreen.MENU) }
+        // Engrenagem (canto de cima a esquerda): abre o menu direto na aba Controles.
+        val g = roundButton(R.drawable.ic_btn_menu, R.string.ingame_title) { openMenuAtTab(3) }
         gear = g
         activity.addContentView(
             g,
@@ -202,8 +207,8 @@ class GameOverlay(private val activity: Activity) : InputManager.InputDeviceList
                 topMargin = (10 * density).toInt()
             },
         )
-        // Pause (em cima, ao centro): opcoes do jogo.
-        val pb = roundButton(R.drawable.ic_btn_pause, R.string.port_menu_title) { setScreen(InGameScreen.PORT) }
+        // Pause (em cima, ao centro): abre o menu na aba Jogo/opcoes.
+        val pb = roundButton(R.drawable.ic_btn_pause, R.string.port_menu_title) { openMenuAtTab(0) }
         pauseButton = pb
         activity.addContentView(
             pb,
@@ -250,7 +255,8 @@ class GameOverlay(private val activity: Activity) : InputManager.InputDeviceList
             setViewTreeSavedStateRegistryOwner(owner)
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool)
             setContent {
-                DragonFuryTheme(themeMode = ThemeMode.DRAGON, darkMode = DarkMode.DARK) {
+                // O tema do launcher (Dragon Fury ou Material You, claro ou escuro): o menu do jogo e o editor seguem-no.
+                DragonFuryTheme(themeMode = prefs.themeMode, darkMode = prefs.darkMode) {
                     InGameOverlay(screen.value, prefs, this@GameOverlay, nav)
                 }
             }
@@ -341,15 +347,20 @@ class GameOverlay(private val activity: Activity) : InputManager.InputDeviceList
 
     fun isMenuOpen(): Boolean = screen.value != InGameScreen.CLOSED
 
-    /** Botao Back com o jogo a correr: abre o menu (engrenagem). */
-    fun openMenu() = setScreen(InGameScreen.MENU)
+    /** Botao Back com o jogo a correr: abre o menu na aba Jogo. */
+    fun openMenu() = openMenuAtTab(0)
+
+    private fun openMenuAtTab(tabIndex: Int) {
+        setScreen(InGameScreen.MENU)
+        nav.selectTab(tabIndex)
+    }
 
     /**
      * Tecla de um comando com o menu aberto: navega no menu e nao chega ao jogo. No editor so o
      * B volta. Devolve true se consumiu.
      */
     fun onMenuKey(event: KeyEvent): Boolean = when (screen.value) {
-        InGameScreen.MENU, InGameScreen.PORT -> nav.onKey(event)
+        InGameScreen.MENU -> nav.onKey(event)
         InGameScreen.EDITOR -> if (event.keyCode == KeyEvent.KEYCODE_BUTTON_B) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) closeEditor()
             true
@@ -361,7 +372,7 @@ class GameOverlay(private val activity: Activity) : InputManager.InputDeviceList
 
     /** Cruz/analogico com o menu aberto. */
     fun onMenuMotion(event: MotionEvent): Boolean = when (screen.value) {
-        InGameScreen.MENU, InGameScreen.PORT -> nav.onMotion(event)
+        InGameScreen.MENU -> nav.onMotion(event)
         else -> false
     }
 
@@ -426,28 +437,18 @@ class GameOverlay(private val activity: Activity) : InputManager.InputDeviceList
         setScreen(InGameScreen.MENU)
     }
 
-    override fun openPortOptions() = setScreen(InGameScreen.PORT)
-
     override fun isInBattle(): Boolean = inBattle
-
-    /** Menu rapido classico do PC: fecha o nosso e carrega Back + Start. */
-    override fun openPortMenu() {
-        setScreen(InGameScreen.CLOSED)
-        if (!DragonFuryPad.isAttached()) DragonFuryPad.attach()
-        engine.press(
-            "__port_menu",
-            ControlAction.Sequence(listOf(MacroStep(setOf(PadInput.BACK, PadInput.START), 8)), holdLast = false),
-        )
-    }
 
     override fun applyAppearance() {
         val v = view ?: return
         v.layout = currentLayout()
         v.style = prefs.controlStyle
         v.directional = prefs.directional
+        v.rightStickEnabled = prefs.rightStick
         v.badge = prefs.buttonBadge
         v.globalOpacity = prefs.touchOpacity
         v.haptics = prefs.touchHaptics
+        v.tuning = prefs.touchTuning
         val a = prefs.touchOpacity.coerceAtLeast(0.4f)
         gear?.alpha = a
         pauseButton?.alpha = a
@@ -493,7 +494,7 @@ class GameOverlay(private val activity: Activity) : InputManager.InputDeviceList
             closeEditor()
             true
         }
-        InGameScreen.MENU, InGameScreen.PORT -> {
+        InGameScreen.MENU -> {
             resume()
             true
         }

@@ -212,14 +212,15 @@ public class GameActivity extends SDLActivity {
     /** Esta sessao corre no Renut (o toml do jogo, swordman_renderer = "renut"; markRenutRun). */
     private boolean mRenut;
 
-    /** O toml do jogo pede o Renut (antes do markRenutRun, para o applyTurnipCompat). */
+    /** O toml do jogo pede o Renut (antes do markRenutRun, para o applyTurnipCompat e driver). */
     private boolean rendererIsRenut() {
         try {
             File appDir = getExternalFilesDir(null);
-            String toml = new String(java.nio.file.Files.readAllBytes(new File(appDir, mGame.getTomlName()).toPath()));
-            return toml.contains("swordman_renderer = \"renut\"");
+            if (appDir == null) appDir = getFilesDir();
+            return com.dfdx047.dragonfury.data.GameConfig.Companion
+                    .load(new File(appDir, mGame.getTomlName())).getUseRenut();
         } catch (Exception e) {
-            return false;
+            return true;
         }
     }
 
@@ -230,8 +231,8 @@ public class GameActivity extends SDLActivity {
      */
     private void markRenutRun(File appDir) {
         try {
-            String toml = new String(java.nio.file.Files.readAllBytes(new File(appDir, mGame.getTomlName()).toPath()));
-            mRenut = toml.contains("swordman_renderer = \"renut\"");
+            mRenut = com.dfdx047.dragonfury.data.GameConfig.Companion
+                    .load(new File(appDir, mGame.getTomlName())).getUseRenut();
             if (mRenut) {
                 markRenutPending();
             }
@@ -633,55 +634,9 @@ public class GameActivity extends SDLActivity {
         return flags;
     }
 
-    /** SoCs com Adreno 6xx (Build.SOC_MODEL), para quando nao ha outra pista. */
-    private static final String[] ADRENO_6XX_SOCS = {
-        "SM8250", "SM8150", "SM7250", "SM7225", "SM7150", "SM7125", "SM6150", "SM6125",
-        "SM6115", "SM6225", "SM6350", "SM6375", "SM4350", "SM4375", "SM7325", "SM7350",
-        "SM8350", "SDM845", "SDM855", "SDM730", "SDM710", "SDM670", "SM7315", "SM6450",
-    };
-
-    /**
-     * Adreno 6xx? Por ordem: o nome da GPU no ultimo arranque (vulkan_driver_status.txt, ex.
-     * "Turnip Adreno (TM) 650"), o modelo no KGSL (/sys/class/kgsl/kgsl-3d0/gpu_model, ex.
-     * "Adreno650v2") e a lista de SoCs.
-     */
+    /** Adreno 6xx? Delegado a TurnipCompat (fonte unica). */
     private boolean isAdreno6xx() {
-        File appDir = getExternalFilesDir(null);
-        if (appDir != null) {
-            File status = new File(appDir, "logs/vulkan_driver_status.txt");
-            try {
-                if (status.isFile()) {
-                    String text = new String(Files.readAllBytes(status.toPath()));
-                    java.util.regex.Matcher m =
-                            java.util.regex.Pattern.compile("Adreno \\(TM\\) (\\d)\\d\\d").matcher(text);
-                    if (m.find()) {
-                        return "6".equals(m.group(1));
-                    }
-                }
-            } catch (IOException ignored) {
-            }
-        }
-        try {
-            String model = new String(Files.readAllBytes(
-                    new File("/sys/class/kgsl/kgsl-3d0/gpu_model").toPath())).trim();
-            if (model.toLowerCase(Locale.ROOT).startsWith("adreno")) {
-                String digits = model.substring(6).replaceAll("[^0-9].*$", "");
-                if (!digits.isEmpty()) {
-                    return digits.charAt(0) == '6' && digits.length() == 3;
-                }
-            }
-        } catch (IOException | RuntimeException ignored) {
-        }
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            String soc = android.os.Build.SOC_MODEL;
-            for (String s : ADRENO_6XX_SOCS) {
-                if (s.equalsIgnoreCase(soc)) return true;
-            }
-        }
-        String board = android.os.Build.BOARD.toLowerCase(Locale.ROOT);
-        return board.equals("kona") || board.equals("msmnile") || board.equals("lito")
-                || board.equals("trinket") || board.equals("bengal") || board.equals("holi")
-                || board.equals("atoll") || board.equals("lahaina") || board.equals("sdm845");
+        return com.dfdx047.dragonfury.data.TurnipCompat.INSTANCE.isAdreno6xx();
     }
 
     private String activeDriverSource() {
@@ -714,7 +669,13 @@ public class GameActivity extends SDLActivity {
         setEnv("REX_TEXTURE_CACHE_MEMORY_LIMIT_SOFT", veryLow ? "128" : "256");
         setEnv("REX_TEXTURE_CACHE_MEMORY_LIMIT_HARD", veryLow ? "256" : "512");
         setEnv("REX_TEXTURE_CACHE_MEMORY_LIMIT_SOFT_LIFETIME", veryLow ? "10" : "20");
-        Log.i(TAG, "Pouca RAM: cache de texturas limitada (" + (veryLow ? "128/256" : "256/512") + " MB)");
+        // Renut: ativa a politica de memoria (eviction de texturas frias, limite de stream cache e trim do upload ring).
+        setEnv("REX_BANJO_RENUT_MEMORY_POLICY", "true");
+        setEnv("REX_BANJO_RENUT_TEXTURES_RESERVE_MB", veryLow ? "128" : "192");
+        setEnv("REX_BANJO_RENUT_STREAM_CACHE_MB", veryLow ? "64" : "128");
+        setEnv("REX_BANJO_RENUT_UPLOAD_TRIM_FRAMES", veryLow ? "120" : "240");
+        Log.i(TAG, "Pouca RAM: cache de texturas Xenia (" + (veryLow ? "128/256" : "256/512")
+                + " MB) e politica de memoria do Renut ligadas");
     }
 
     private void applyTurnipCompat() {
@@ -722,9 +683,10 @@ public class GameActivity extends SDLActivity {
         SharedPreferences prefs = getSharedPreferences("dragonfury", MODE_MULTI_PROCESS);
         int flags = prefs.getInt("turnip_compat_flags", 0);
         String driver = activeDriverSource();
-        // Turnip num Adreno 6xx sem autorizacao: o jogo usa o driver do sistema (ver
-        // installCustomVulkanDriver), as correcoes do Turnip nao se aplicam.
-        if (driver != null && isAdreno6xx() && !prefs.getBoolean("turnip_a6xx_allow", false)) {
+        boolean useRenut = rendererIsRenut();
+        // Turnip num Adreno 6xx: no Renut esta liberado (MrPurple T19 validado como mais rapido no RP5);
+        // no Xenia continua bloqueado sem autorizacao explicita.
+        if (driver != null && isAdreno6xx() && !useRenut && !prefs.getBoolean("turnip_a6xx_allow", false)) {
             driver = null;
         }
         // 0.6.9: os niveis gravados pelas versoes anteriores (o 0.6.3 punha 1 = sysmem em todos
@@ -862,8 +824,10 @@ public class GameActivity extends SDLActivity {
         }
         @SuppressWarnings("deprecation")
         SharedPreferences prefs = getSharedPreferences("dragonfury", MODE_MULTI_PROCESS);
-        if (turnip && isAdreno6xx() && !prefs.getBoolean("turnip_a6xx_allow", false)) {
-            Log.i(TAG, "Turnip num Adreno 6xx: driver do sistema (" + source0 + ")");
+        // No Renut, Turnip em Adreno 6xx esta liberado (com sysmem,nolrz,noubwc,syncdraw via applyTurnipCompat).
+        // No Xenia, exige autorizacao explicita (turnip_a6xx_allow).
+        if (turnip && isAdreno6xx() && !rendererIsRenut() && !prefs.getBoolean("turnip_a6xx_allow", false)) {
+            Log.i(TAG, "Turnip num Adreno 6xx (Xenia): driver do sistema (" + source0 + ")");
             com.dfdx047.dragonfury.data.AppLog.info(
                     com.dfdx047.dragonfury.R.string.log_turnip_a6xx_system, String.valueOf(source0));
             deleteRecursively(internalDir);

@@ -8,9 +8,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoFixHigh
-import androidx.compose.material.icons.filled.HourglassTop
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -31,28 +28,20 @@ fun CheatsScreen(vm: LauncherViewModel) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        SectionCard(stringResource(R.string.cheats_title), Icons.Filled.AutoFixHigh, subtitle = stringResource(R.string.cheats_subtitle)) {
+        // 0.8: os cheats que ainda nao existem (capsulas, transformacoes, zeni, cenarios) ficam so no "?", sem interruptores mortos.
+        SectionCard(
+            stringResource(R.string.cheats_title),
+            Icons.Filled.AutoFixHigh,
+            subtitle = stringResource(R.string.cheats_subtitle) + "\n\n" + stringResource(R.string.cheats_soon_title) + ": " +
+                listOf(R.string.cheat_soon_capsules, R.string.cheat_soon_transformations, R.string.cheat_soon_zeni, R.string.cheat_soon_stages)
+                    .map { stringResource(it) }.joinToString(", ") + ". " + stringResource(R.string.cheats_soon_text),
+        ) {
             SettingSwitch(
                 title = stringResource(R.string.cheat_unlock_characters),
                 subtitle = stringResource(R.string.cheat_unlock_characters_sub),
                 checked = vm.config.unlockAllCharacters,
             ) { on -> vm.updateConfig { it.copy(unlockAllCharacters = on) } }
             StatusLine(stringResource(R.string.cheats_save_safe), Level.OK)
-        }
-        SectionCard(stringResource(R.string.cheats_soon_title), Icons.Filled.HourglassTop) {
-            listOf(
-                R.string.cheat_soon_capsules,
-                R.string.cheat_soon_transformations,
-                R.string.cheat_soon_zeni,
-                R.string.cheat_soon_stages,
-            ).forEach { res ->
-                SettingSwitch(title = stringResource(res), checked = false, enabled = false) {}
-            }
-            Text(
-                stringResource(R.string.cheats_soon_text),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }

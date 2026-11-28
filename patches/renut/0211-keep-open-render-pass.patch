@@ -1,0 +1,36 @@
+Dragon Fury renut/0211: on Android, setFramebuffer of the framebuffer whose render pass is open keeps the pass open
+instead of ending it and beginning it again with load op LOAD (every attachment stored and loaded back: on a tiler,
+color and D32S8 depth at 1080p each time). The "[renut] passes" line counted 4 such split passes a frame in a
+Budokai 3 fight. Env DF_KEEP_PASS=0 turns it off.
+
+--- a/app/thirdparty/plume/plume_vulkan.cpp
++++ b/app/thirdparty/plume/plume_vulkan.cpp
+@@ -194,6 +194,15 @@
+         }
+     }
+ 
++    // Dragon Fury (renut/0211): env DF_KEEP_PASS=0 turns the kept pass off (setFramebuffer of the open framebuffer).
++    static bool AndroidKeepPassOn() {
++        static const bool enabled = [] {
++            const char *v = getenv("DF_KEEP_PASS");
++            return v == nullptr || v[0] != '0';
++        }();
++        return enabled;
++    }
++
+     void SetAndroidClearFold(bool enabled) {
+         AndroidClearFold.store(enabled, std::memory_order_relaxed);
+     }
+@@ -4191,6 +4200,12 @@
+ 
+     void VulkanCommandList::setFramebuffer(const RenderFramebuffer *framebuffer) {
+ #if defined(__ANDROID__)
++        // Dragon Fury (renut/0211): the framebuffer whose pass is open: the pass stays open. Closing and reopening it
++        // (load op LOAD) wrote every attachment out and read it back in, with nothing in between to need it.
++        if (activeRenderPass != VK_NULL_HANDLE && framebuffer != nullptr && framebuffer == targetFramebuffer &&
++            pendingClearMask == 0 && AndroidKeepPassOn()) {
++            return;
++        }
+         endReason = 2;  // Zandatsu (renut/0027): o que fechou o passe
+ #endif
+         endActiveRenderPass();

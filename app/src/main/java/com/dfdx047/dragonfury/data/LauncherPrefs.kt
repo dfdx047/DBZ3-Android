@@ -13,8 +13,8 @@ enum class GameOrientation(val key: String) { LANDSCAPE("landscape"), REVERSE("r
 /** Aspeto dos controles por toque. */
 enum class ControlStyle(val key: String) { DRAGON("dragon"), XBOX("xbox"), PLAYSTATION("playstation") }
 
-/** Direcional na tela: D-pad de 8 direcoes (padrao, melhor para os dash do jogo 2D) ou analogico. */
-enum class Directional(val key: String) { DPAD("dpad"), STICK("stick") }
+/** Direcional na tela: D-pad de 8 direcoes (padrao), analogico, ou ambos. */
+enum class Directional(val key: String) { DPAD("dpad"), STICK("stick"), BOTH("both") }
 
 /**
  * Controles na tela. AUTO: aparecem ao tocar na tela e somem quando se usa um
@@ -92,13 +92,10 @@ class LauncherPrefs(context: Context) {
         }
         set(v) = prefs.edit().putString(KEY_TOUCH_MODE, v.key).apply()
 
-    var touchEnabled: Boolean
-        get() = prefs.getBoolean(KEY_TOUCH_ENABLED, true)
-        set(v) = prefs.edit().putBoolean(KEY_TOUCH_ENABLED, v).apply()
-
-    var touchHideWithPad: Boolean
-        get() = prefs.getBoolean(KEY_TOUCH_HIDE_WITH_PAD, true)
-        set(v) = prefs.edit().putBoolean(KEY_TOUCH_HIDE_WITH_PAD, v).apply()
+    /** Segundo analogico (direito, eixos RX/RY) nos controles por toque. */
+    var rightStick: Boolean
+        get() = prefs.getBoolean(KEY_RIGHT_STICK, false)
+        set(v) = prefs.edit().putBoolean(KEY_RIGHT_STICK, v).apply()
 
     var touchHaptics: Boolean
         get() = prefs.getBoolean(KEY_TOUCH_HAPTICS, true)
@@ -109,24 +106,41 @@ class LauncherPrefs(context: Context) {
         get() = prefs.getFloat(KEY_TOUCH_OPACITY, 0.75f)
         set(v) = prefs.edit().putFloat(KEY_TOUCH_OPACITY, v).apply()
 
-    var turnipNoticeShown: Boolean
-        get() = prefs.getBoolean(KEY_TURNIP_NOTICE, false)
-        set(v) = prefs.edit().putBoolean(KEY_TURNIP_NOTICE, v).apply()
+    /**
+     * Toque Pro (0.8). O modo escolhido (Casual, Competitivo, Personalizado) e, a parte, os valores do Personalizado,
+     * que ficam guardados quando se volta a um modo pronto. A vibracao desligada no menu do jogo (touchHaptics) manda.
+     */
+    val customTouchTuning: TouchTuning
+        get() = TouchTuning.fromJson(prefs.getString(KEY_TP_CUSTOM, null)) ?: TouchTuning.CASUAL.copy(preset = TouchPreset.CUSTOM)
 
-    /** Aviso de primeiro arranque sobre GPUs/drivers (substitui o aviso so do Turnip). */
-    var gpuNoticeShown: Boolean
-        get() = prefs.getBoolean(KEY_GPU_NOTICE, false)
-        set(v) = prefs.edit().putBoolean(KEY_GPU_NOTICE, v).apply()
+    /** O jogador ja ajustou o Personalizado alguma vez. */
+    val hasCustomTouchTuning: Boolean get() = prefs.contains(KEY_TP_CUSTOM)
+
+    /** "Mostrar zonas de toque" vale em qualquer modo (e uma ajuda para aprender, nao um ajuste do modo). */
+    var touchTuning: TouchTuning
+        get() {
+            val p = enumByKey(prefs.getString(KEY_TP_PRESET, null), TouchPreset.CASUAL) { it.key }
+            val t = TouchTuning.preset(p, customTouchTuning).copy(showZones = prefs.getBoolean(KEY_TP_ZONES, false))
+            return if (!touchHaptics) t.copy(haptic = Haptic.OFF) else t
+        }
+        set(v) {
+            val e = prefs.edit()
+                .putString(KEY_TP_PRESET, v.preset.key)
+                .putBoolean(KEY_TOUCH_HAPTICS, v.haptic != Haptic.OFF)
+                .putBoolean(KEY_TP_ZONES, v.showZones)
+            if (v.preset == TouchPreset.CUSTOM) e.putString(KEY_TP_CUSTOM, v.toJson())
+            e.apply()
+        }
 
     /** Migracao unica: liga dbz3_rt_direct para todos (caminho principal de desempenho). */
     var rtDirectMigrated: Boolean
         get() = prefs.getBoolean(KEY_RT_DIRECT_MIGRATED, false)
         set(v) = prefs.edit().putBoolean(KEY_RT_DIRECT_MIGRATED, v).apply()
 
-    /** Migracao unica: predefinicao das GPUs Mali (540p, efeitos do jogo desligados). */
-    var maliPresetApplied: Boolean
-        get() = prefs.getBoolean(KEY_MALI_PRESET, false)
-        set(v) = prefs.edit().putBoolean(KEY_MALI_PRESET, v).apply()
+    /** Migracao unica: predefinicao inicial por tier da GPU (Mali, Adreno, Xclipse). */
+    var gpuPresetApplied: Boolean
+        get() = prefs.getBoolean(KEY_GPU_PRESET, prefs.getBoolean(KEY_MALI_PRESET, false))
+        set(v) = prefs.edit().putBoolean(KEY_GPU_PRESET, v).putBoolean(KEY_MALI_PRESET, v).apply()
 
     /** Migracao unica (0.6.1): filtro de ampliacao bilinear por padrao (o FSR pesa muito). */
     var bilinearMigrated: Boolean
@@ -160,13 +174,15 @@ class LauncherPrefs(context: Context) {
         const val KEY_PAUSE_MENUS = "pause_on_menus"
         const val KEY_TOUCH_MODE = "touch_mode"
         const val KEY_TOUCH_ENABLED = "touch_enabled"
-        const val KEY_TOUCH_HIDE_WITH_PAD = "touch_hide_with_pad"
+        const val KEY_RIGHT_STICK = "touch_right_stick"
         const val KEY_TOUCH_HAPTICS = "touch_haptics"
         const val KEY_TOUCH_OPACITY = "touch_opacity"
-        const val KEY_TURNIP_NOTICE = "turnip_notice_shown"
-        const val KEY_GPU_NOTICE = "gpu_notice_shown"
+        const val KEY_TP_PRESET = "tp_preset"
+        const val KEY_TP_CUSTOM = "tp_custom"
+        const val KEY_TP_ZONES = "tp_zones"
         const val KEY_RT_DIRECT_MIGRATED = "rt_direct_migrated"
         const val KEY_MALI_PRESET = "mali_preset_applied"
+        const val KEY_GPU_PRESET = "gpu_preset_applied_v2"
         const val KEY_BILINEAR_MIGRATED = "bilinear_default_061"
         const val KEY_LAST_GAME_EXIT = "last_game_exit_seen"
         const val KEY_CHECK_UPDATES = "check_updates"

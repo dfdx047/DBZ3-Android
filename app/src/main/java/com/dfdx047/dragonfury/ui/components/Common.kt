@@ -19,6 +19,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.res.stringResource
+import com.dfdx047.dragonfury.R
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -73,26 +82,19 @@ fun SectionCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    // Traco inclinado dourado -> laranja antes do titulo (um toque de energia).
-                    SlantStripe(Modifier.size(width = 18.dp, height = 6.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        title.uppercase(),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                if (subtitle != null) {
-                    Text(
-                        subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // Traco inclinado dourado -> laranja antes do titulo (um toque de energia).
+                SlantStripe(Modifier.size(width = 18.dp, height = 6.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    title.uppercase(),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
+                )
+                // A explicacao da secao fica atras do "?" (0.8: menos texto corrido na tela).
+                if (subtitle != null) HintButton(subtitle, title)
             }
             content()
         }
@@ -132,15 +134,54 @@ fun Modifier.dragonBackdrop(base: Color, glow: Color, @Suppress("UNUSED_PARAMETE
     drawRect(Brush.verticalGradient(listOf(glow.copy(alpha = 0.05f), Color.Transparent), endY = size.height * 0.5f))
 }
 
+/**
+ * Botao "?" (0.8): a explicacao de uma opcao abre numa janela ao tocar, em vez de ficar escrita por baixo de tudo.
+ */
+@Composable
+fun HintButton(text: String, title: String? = null, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
+    IconButton(onClick = { open = true }, modifier = modifier.size(30.dp)) {
+        Icon(
+            Icons.AutoMirrored.Outlined.HelpOutline,
+            contentDescription = stringResource(R.string.hint_open),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+            modifier = Modifier.size(18.dp),
+        )
+    }
+    if (open) {
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = title?.let { t -> { Text(t) } },
+            text = {
+                Text(
+                    text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                )
+            },
+            confirmButton = { TextButton(onClick = { open = false }) { Text(stringResource(R.string.close)) } },
+        )
+    }
+}
+
+/** Titulo de uma opcao com o "?" logo a seguir quando ha explicacao. */
+@Composable
+fun TitleWithHint(title: String, hint: String?, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        if (hint != null) HintButton(hint, title)
+    }
+}
+
 @Composable
 fun SettingSwitch(title: String, subtitle: String? = null, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            if (subtitle != null) {
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+        TitleWithHint(title, subtitle, Modifier.weight(1f).padding(end = 12.dp), enabled)
         Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
     }
 }
@@ -163,11 +204,8 @@ fun SettingSlider(
     val shown = if (dragging) local else value
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            TitleWithHint(title, subtitle, Modifier.weight(1f))
             Text(label(shown), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-        }
-        if (subtitle != null) {
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Slider(
             value = shown,
@@ -188,19 +226,21 @@ fun SettingSlider(
 /** Escolha entre poucas opcoes (botoes segmentados). */
 @Composable
 fun <T> SettingSegmented(title: String, options: List<Pair<T, String>>, selected: T, subtitle: String? = null, onSelect: (T) -> Unit) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, style = MaterialTheme.typography.bodyLarge)
-        if (subtitle != null) {
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (title.isNotEmpty()) TitleWithHint(title, subtitle)
+        // Tres opcoes com nomes longos ("Personalizado") cabem com a letra um pouco menor.
+        val labelStyle = if (options.size >= 4 || (options.size >= 3 && options.any { it.second.length > 11 })) MaterialTheme.typography.labelMedium
+        else MaterialTheme.typography.labelLarge
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             options.forEachIndexed { i, (value, label) ->
                 SegmentedButton(
                     selected = value == selected,
                     onClick = { onSelect(value) },
                     shape = SegmentedButtonDefaults.itemShape(index = i, count = options.size),
+                    // Sem o visto: o texto inteiro cabe (antes "Original 16:9" saia cortado).
+                    icon = {},
                 ) {
-                    Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = labelStyle)
                 }
             }
         }
@@ -212,12 +252,7 @@ fun <T> SettingSegmented(title: String, options: List<Pair<T, String>>, selected
 fun <T> SettingDropdown(title: String, options: List<Pair<T, String>>, selected: T, subtitle: String? = null, onSelect: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            if (subtitle != null) {
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+        TitleWithHint(title, subtitle, Modifier.weight(1f).padding(end = 12.dp))
         Box {
             OutlinedButton(onClick = { open = true }) {
                 Text(options.firstOrNull { it.first == selected }?.second ?: "-", maxLines = 1)

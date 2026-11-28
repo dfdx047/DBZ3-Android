@@ -1,0 +1,67 @@
+Dragon Fury renut/0209: the host mip levels of scaled resolves take one bilinear sample a texel (on the corner of the
+2x2 block) instead of four Loads, for the formats every Vulkan device filters linearly. Same average; a quarter of the
+texture operations, which bounded the pass on the Poco X6 Pro (Mali-G615): 4.7 ms a frame of a Budokai 3 fight at 1080p.
+swordman_renut_resolve_mips_bilinear = false goes back to the Loads.
+
+--- a/app/src/renut_engine/gpu/render/textures.cpp
++++ b/app/src/renut_engine/gpu/render/textures.cpp
+@@ -37,6 +37,9 @@
+                     "Renut: niveis de mip do host nos resolves de cor com escala (1080p ou mais)");
+ REXCVAR_DEFINE_BOOL(swordman_renut_resolve_mips_lazy, false, "SwordMan",
+                     "Renut: niveis de mip dos resolves feitos so quando um draw le o resolve num alvo menor");
++// Dragon Fury (renut/0209): os niveis de mip dos resolves com uma amostra bilinear por texel (textures.cpp).
++REXCVAR_DEFINE_BOOL(swordman_renut_resolve_mips_bilinear, true, "SwordMan",
++                    "Renut: niveis de mip dos resolves com uma amostra bilinear (em vez de quatro leituras)");
+ 
+ REXCVAR_DECLARE(int32_t, banjo_renut_diag_draw_log_s);  // Dragon Burst: draw.cpp
+ 
+@@ -1728,6 +1731,23 @@
+     return;
+   static const uint32_t kProfileLabel = gpu_profile::Label("resolve host mip levels");
+   gpu_profile::Mark(s, kProfileLabel);
++  // Dragon Fury (renut/0209): a format every Vulkan device filters linearly takes one bilinear sample a texel
++  // (texture_mip_ps, param1) instead of four Loads.
++  bool bilinear = false;
++  switch (t.host_format) {
++  case plume::RenderFormat::R8G8B8A8_UNORM:
++  case plume::RenderFormat::R8G8B8A8_SNORM:
++  case plume::RenderFormat::B8G8R8A8_UNORM:
++  case plume::RenderFormat::R16G16B16A16_FLOAT:
++  case plume::RenderFormat::R16G16_FLOAT:
++  case plume::RenderFormat::R16_FLOAT:
++  case plume::RenderFormat::R8G8_UNORM:
++  case plume::RenderFormat::R8_UNORM:
++    bilinear = REXCVAR_GET(swordman_renut_resolve_mips_bilinear);
++    break;
++  default:
++    break;
++  }
+ 
+   // Each level is the 2x2 box of the one above: level 1 of level 0, the rest
+   // of the previous level's scratch target. The rect is first widened to
+@@ -1779,8 +1799,9 @@
+     UtilityPush push{};
+     push.scale[0] = push.scale[1] = 1.0f;
+     push.texture_index = source;
+-    push.sampler_index = kPointClampSamplerSlot;
++    push.sampler_index = bilinear ? kLinearClampSamplerSlot : kPointClampSamplerSlot;
+     push.param0 = 2.0f;
++    push.param1 = bilinear ? 1.0f : 0.0f;
+     cmd->setGraphicsPushConstants(0, &push, 0, sizeof(push));
+     {
+       // SwordMan (Android): GPU marker (swordman_renut_gpu_markers).
+--- a/app/src/renut_engine/gpu/shaders/host/texture_mip_ps.hlsl
++++ b/app/src/renut_engine/gpu/shaders/host/texture_mip_ps.hlsl
+@@ -12,6 +12,12 @@
+     uint width, height;
+     source.GetDimensions(width, height);
+     const int box = int(g_Push.param0);
++    // Dragon Fury (renut/0209, 2026-11-13): param1 = 1 (a 2x2 box of a format every Vulkan device filters, textures.cpp):
++    // one bilinear sample on the corner the four texels share (g_Push.samplerIndex: linear, clamped) is their average.
++    // A quarter of the texture operations of four Loads, which bounded this pass on the Mali-G615 (4.7 ms a frame of
++    // Budokai 3 at 1080p). At the right or bottom edge of an odd size the clamp repeats the last texel, as min() does.
++    if (g_Push.param1 > 0.5)
++        return source.SampleLevel(g_Samplers[g_Push.samplerIndex], position.xy * 2.0 / float2(width, height), 0.0);
+     const int2 origin = int2(position.xy) * box;
+     const int2 last = int2(width, height) - 1;
+     float4 sum = 0.0;

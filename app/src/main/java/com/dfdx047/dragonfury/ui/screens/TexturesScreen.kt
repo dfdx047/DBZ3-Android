@@ -92,26 +92,25 @@ fun TexturesScreen(vm: LauncherViewModel) {
                     FilledTonalButton(
                         onClick = { pickZip.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
                         enabled = vm.busy == null,
+                        modifier = Modifier.weight(1f),
                     ) {
-                        Text(stringResource(R.string.textures_install_zip))
+                        Text(stringResource(R.string.textures_install_zip), maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = { pickImages.launch(arrayOf("image/png", "image/x-dds", "image/vnd-ms.dds", "application/octet-stream")) },
                         enabled = vm.busy == null,
+                        modifier = Modifier.weight(1f),
                     ) {
-                        Text(stringResource(R.string.textures_add_images))
+                        Text(stringResource(R.string.textures_add_images), maxLines = 1)
                     }
                 }
-                OutlinedButton(onClick = { vm.validateTextures() }, enabled = vm.busy == null && packs.isNotEmpty()) {
+                OutlinedButton(onClick = { vm.validateTextures() }, enabled = vm.busy == null && packs.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.textures_validate))
                 }
             }
         }
         item {
-            SectionCard(stringResource(R.string.textures_rules_title), Icons.Filled.Checklist) {
-                Text(stringResource(R.string.textures_rules), style = MaterialTheme.typography.bodySmall)
-                StatusLine(stringResource(R.string.textures_vulkan_note), Level.INFO)
-            }
+            SectionCard(stringResource(R.string.textures_rules_title), Icons.Filled.Checklist, subtitle = stringResource(R.string.textures_rules) + "\n\n" + stringResource(R.string.textures_vulkan_note)) {}
         }
         if (packs.isEmpty()) {
             item {

@@ -85,7 +85,10 @@ fun HomeScreen(vm: LauncherViewModel, goTo: (LauncherTab) -> Unit) {
                 .clip(heroShape)
                 .background(Color(0xFF07090F)),
         ) {
-            Box(Modifier.fillMaxWidth().height(200.dp)) {
+            // Em paisagem a animacao fica mais baixa: o JOGAR aparece sem rolar.
+            val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+                android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            Box(Modifier.fillMaxWidth().height(if (landscape) 110.dp else 200.dp)) {
                 GroundBurstAnimation(Modifier.fillMaxSize())
                 Column(
                     Modifier
@@ -122,19 +125,7 @@ fun HomeScreen(vm: LauncherViewModel, goTo: (LauncherTab) -> Unit) {
                         )
                     }
                 }
-                Text(
-                    stringResource(R.string.game_choose_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.7f),
-                )
-                val (statusText, level) = when {
-                    install == null -> stringResource(R.string.status_checking) to Level.INFO
-                    install.xex?.status == FileStatus.EU_REGION -> stringResource(R.string.status_eu) to Level.ERROR
-                    install.playable -> stringResource(R.string.status_ready) to Level.OK
-                    install.installed -> stringResource(R.string.status_incomplete) to Level.WARN
-                    else -> stringResource(R.string.status_not_installed) to Level.WARN
-                }
-                StatusLine(statusText, level)
+                // O estado de cada jogo ja aparece no cartao dele (0.8: sem a linha repetida aqui).
                 Button(
                     onClick = { vm.play(context) },
                     enabled = install?.playable == true && vm.busy == null,
@@ -153,8 +144,7 @@ fun HomeScreen(vm: LauncherViewModel, goTo: (LauncherTab) -> Unit) {
         }
 
         // ------------------------------------------------------- ficheiros do jogo
-        SectionCard(stringResource(R.string.game_files_title), subtitle = stringResource(R.string.game_files_subtitle)) {
-            Text(stringResource(R.string.game_files_help), style = MaterialTheme.typography.bodySmall)
+        SectionCard(stringResource(R.string.game_files_title), subtitle = stringResource(R.string.game_files_subtitle) + "\n\n" + stringResource(R.string.game_files_help)) {
             // .iso primeiro (o mais pratico); a pasta extraida continua a funcionar.
             Button(
                 onClick = { pickIso.launch(arrayOf("application/x-iso9660-image", "application/octet-stream", "*/*")) },
@@ -209,12 +199,6 @@ fun HomeScreen(vm: LauncherViewModel, goTo: (LauncherTab) -> Unit) {
         }
 
         // ---------------------------------------------------------------- atalho
-        val active = vm.activeDriver
-        Text(
-            if (active == null) stringResource(R.string.driver_current_system) else stringResource(R.string.driver_current, active),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         TextButton(onClick = { vm.createShortcut(context) }) {
             Text(stringResource(R.string.create_shortcut))
         }

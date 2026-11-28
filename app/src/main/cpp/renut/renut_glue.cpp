@@ -29,6 +29,8 @@
 
 REXCVAR_DECLARE(std::string, present_effect);  // SDK (ui/presenter.cpp)
 REXCVAR_DECLARE(std::string, swordman_renut_bc_decode);  // Renut (renut/0020): texturas BC sem suporte do driver
+REXCVAR_DECLARE(bool, swordman_renut_d24s8);  // Renut (renut/0013): profundidade 24-bit unorm + stencil
+REXCVAR_DECLARE(bool, swordman_renut_resolve_mips_lazy);  // Renut (renut/0021): mips de resolve sob demanda
 
 REXCVAR_DEFINE_STRING(swordman_renderer, "xenos", "SwordMan",
                       "Renderizador, escolhido no arranque. xenos = GPU do Xbox emulada (Xenia, plugin xenos). "
@@ -214,6 +216,8 @@ void SetAndroidClearFold(bool enabled);  // renut/0106 (o 0027 do Zandatsu)
 }
 namespace renut::gpu {
 void SetPointSpriteUbo(bool on);  // renut/0108
+void SetTextureDescriptorCount(uint32_t count);  // renut/0212
+void SetForceDepth24Fallback(bool on);  // renut/0212
 }
 
 // O Renut sem shaderInt64 (o driver da Qualcomm no Adreno 650 nao o tem): nos shaders so o point_sprite_gs (endereco de
@@ -275,25 +279,51 @@ bool SwordManRenutDeviceSupported(std::string* why) {
     vkGetPhysicalDeviceProperties2(device, &p);
     VkFormatProperties d32s8{};
     vkGetPhysicalDeviceFormatProperties(device, VK_FORMAT_D32_SFLOAT_S8_UINT, &d32s8);
+    VkFormatProperties d24s8{};
+    vkGetPhysicalDeviceFormatProperties(device, VK_FORMAT_D24_UNORM_S8_UINT, &d24s8);
+    const bool has_d32s8 = (d32s8.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) != 0;
+    const bool has_d24s8 = (d24s8.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) != 0;
     const auto need = [&](bool ok, const char* what) {
       if (!ok) missing += std::string(" ") + what;
     };
     need(f12.bufferDeviceAddress, "bufferDeviceAddress");
-    // shaderInt64: so para a descompressao BC por compute (sem BC nativo); os point sprites passam ao UBO.
-    need(f.features.shaderInt64 || f.features.textureCompressionBC, "shaderInt64");
+    // Point sprites passam ao UBO sem shaderInt64 (renut/0108); sem shaderInt64 e sem BC nativo, a descompressao BC
+    // passa automaticamente para CPU (nao precisa de shaderInt64 nem bloqueia o dispositivo).
     renut::gpu::SetPointSpriteUbo(REXCVAR_GET(swordman_renut_point_ubo) || !f.features.shaderInt64);
+    if (!f.features.shaderInt64 && !f.features.textureCompressionBC &&
+        REXCVAR_GET(swordman_renut_bc_decode) != "native") {
+      REXCVAR_SET(swordman_renut_bc_decode, std::string("cpu"));
+      REXLOG_INFO("Renut: sem shaderInt64 nem BC nativo; texturas BC descomprimidas na CPU");
+    }
     need(f12.descriptorIndexing && f12.runtimeDescriptorArray && f12.descriptorBindingPartiallyBound &&
              f12.descriptorBindingVariableDescriptorCount && f12.descriptorBindingSampledImageUpdateAfterBind,
          "descriptorIndexing");
-    need(p12.maxDescriptorSetUpdateAfterBindSampledImages >= 8192, "8192-texturas");
-    // Sem texturas BC (Mali) o Renut descomprime-as no upload (renut/0020, swordman_renut_bc_decode): ja nao falta.
+    const uint32_t max_tex_descriptors =
+        std::min(p12.maxDescriptorSetUpdateAfterBindSampledImages, p12.maxPerStageDescriptorUpdateAfterBindSampledImages);
+    need(max_tex_descriptors >= 2048, "2048-texturas");
+    if (max_tex_descriptors >= 2048) {
+      const uint32_t chosen = std::min<uint32_t>(8192u, max_tex_descriptors);
+      renut::gpu::SetTextureDescriptorCount(chosen);
+      if (chosen < 8192u) {
+        REXLOG_INFO("Renut: tabela bindless ajustada para {} texturas (limite do driver)", chosen);
+      }
+    }
+    // Identificacao das familias de GPU para afinacao automatica (Mali, Adreno/Qualcomm, Turnip, Xclipse/AMD).
+    const bool is_mali = p.properties.vendorID == 0x13B5;
+    const bool is_adreno = p.properties.vendorID == 0x5143;
+    const bool is_turnip = p12.driverID == VK_DRIVER_ID_MESA_TURNIP ||
+                           std::strstr(p.properties.deviceName, "Turnip") != nullptr;
+    const bool is_xclipse = std::strstr(p.properties.deviceName, "Xclipse") != nullptr ||
+                            p.properties.vendorID == 0x1002 || p.properties.vendorID == 0x144D;
+    const bool radv_xclipse = is_xclipse && p12.driverID == VK_DRIVER_ID_MESA_RADV;
     // RADV nas Xclipse (Samsung/AMD): BC4/BC5/BC7 emulados pelo driver (convertidos para EAC/BC3, e uma copia de volta
     // devolve o convertido): auto -> descompressao por compute, exata.
-    const bool radv_xclipse = p12.driverID == VK_DRIVER_ID_MESA_RADV &&
-                              std::strstr(p.properties.deviceName, "Xclipse") != nullptr;
     if (radv_xclipse && REXCVAR_GET(swordman_renut_bc_decode) == "auto") {
       REXCVAR_SET(swordman_renut_bc_decode, std::string("compute"));
       REXLOG_INFO("Renut: RADV na Xclipse, texturas BC descomprimidas por compute (swordman_renut_bc_decode)");
+    } else if (is_xclipse) {
+      REXLOG_INFO("Renut: Xclipse (driverID {}, BC nativo {}); profundidade mantida em D32S8",
+                  static_cast<uint32_t>(p12.driverID), f.features.textureCompressionBC ? "sim" : "nao");
     }
     if (!f.features.textureCompressionBC) {
       REXLOG_INFO("Renut: o driver nao tem texturas BC; descomprimidas no upload (swordman_renut_bc_decode = {})",
@@ -305,13 +335,29 @@ bool SwordManRenutDeviceSupported(std::string* why) {
     if (!f.features.vertexPipelineStoresAndAtomics) {
       REXLOG_WARN("Renut: o driver nao tem vertexPipelineStoresAndAtomics (memexport nos vertex shaders sem garantia)");
     }
-    need(d32s8.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT, "D32S8");
+    need(has_d32s8 || has_d24s8, "D32S8/D24S8");
+    if (!has_d32s8 && has_d24s8) {
+      renut::gpu::SetForceDepth24Fallback(true);
+      REXCVAR_SET(swordman_renut_d24s8, true);
+      REXLOG_INFO("Renut: driver sem D32S8; a usar D24_UNORM_S8_UINT como fallback");
+    } else if (has_d24s8 && !is_xclipse && std::getenv("REX_SWORDMAN_RENUT_D24S8") == nullptr) {
+      // Mali e driver Qualcomm (Adreno): D24S8 usa metade da largura de banda do D32S8 (4 vs 8 bytes/px).
+      // Xclipse (AMD RDNA) nao tem D24S8 nativo; Turnip fica em D32S8 para evitar hangs conhecidos com discard.
+      if (is_mali || (is_adreno && !is_turnip)) {
+        REXCVAR_SET(swordman_renut_d24s8, true);
+        REXLOG_INFO("Renut: D24_UNORM_S8_UINT ligado automaticamente ({})", is_mali ? "Mali" : "Adreno/Qualcomm");
+      }
+    }
+    // Mips de resolve sob demanda (renut/0021): evita gerar mips nunca amostrados em alvos menores (ganho a 1080p+).
+    if (std::getenv("REX_SWORDMAN_RENUT_RESOLVE_MIPS_LAZY") == nullptr) {
+      REXCVAR_SET(swordman_renut_resolve_mips_lazy, true);
+    }
     // Adreno 710/720 com o driver Qualcomm (Galaxy A36, driver 0800.58, issue #9): SIGBUS ao abrir o Renut no Zandatsu.
     // Ja nao se troca para o Xenia aqui (29/10, decisao do dono): se fechar, o launcher mostra o aviso e pergunta.
     // O layout dos draws do Renut usa 8 descriptor sets (texturas 2D/3D/cubo/array, samplers, 3 de constantes). A Mali-G57
     // (r40) so liga 7 e o driver corrompe a pilha em vez de falhar no vkCreatePipelineLayout: abaixo de 8 o Renut compacta
     // o layout em 5 (renut/0020, SetDrawSetsCompact). No Adreno nao: o Turnip diz 4 mas sempre ligou os 8.
-    if (p.properties.vendorID != 0x5143) {
+    if (!is_adreno) {
       need(p.properties.limits.maxBoundDescriptorSets >= 5, "5-descriptor-sets");
     }
     REXLOG_INFO("Renut: limites maxBoundDescriptorSets {} maxPerStageDescriptorUpdateAfterBindSampledImages {} "
@@ -371,9 +417,9 @@ void SwordManRenutOverlayStatsOnSwap() {
 #include <fstream>
 #include <vector>
 
-REXCVAR_DEFINE_INT32(swordman_renut_cores, 0, "SwordMan",
-                     "Renut: núcleos da thread principal e da de render. 0 = livres; 1 = as duas nos núcleos grandes; "
-                     "2 = principal no mais rápido, render nos outros grandes")
+REXCVAR_DEFINE_INT32(swordman_renut_cores, 1, "SwordMan",
+                     "Renut: núcleos da thread principal e da de render. 0 = livres; 1 = as duas nos núcleos grandes "
+                     "(padrão em SoCs big.LITTLE); 2 = principal no mais rápido, render nos outros grandes")
     .range(0, 2)
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
@@ -467,6 +513,9 @@ namespace {
 std::atomic<bool> g_gpu_lost{false};
 }  // namespace
 
+// Dragon Fury (renut/0208, plume): os binds e unbinds de enderecos da GPU desde o arranque (diagnostico do device lost).
+extern "C" const char* plume_android_binding_dump();
+
 namespace swordman::gpu_reset {
 void Trigger(const char* reason) {
   if (g_gpu_lost.exchange(true)) return;
@@ -475,6 +524,20 @@ void Trigger(const char* reason) {
     std::fputs(reason, f);
     std::fputs("\n", f);
     std::fclose(f);
+  }
+  if (FILE* f = std::fopen((rex::GetAndroidAppDirectory() / "gpu_bindings.txt").c_str(), "w")) {
+    std::fputs(plume_android_binding_dump(), f);
+    std::fclose(f);
+  }
+  // O mapa de memoria do processo no momento (o endereco da falha da GPU, com a Mali, e um endereco do processo).
+  if (FILE* in = std::fopen("/proc/self/maps", "r")) {
+    if (FILE* out = std::fopen((rex::GetAndroidAppDirectory() / "gpu_maps.txt").c_str(), "w")) {
+      char buf[4096];
+      size_t n;
+      while ((n = std::fread(buf, 1, sizeof(buf), in)) > 0) std::fwrite(buf, 1, n, out);
+      std::fclose(out);
+    }
+    std::fclose(in);
   }
   rex::FlushLogging();
   std::_Exit(4);

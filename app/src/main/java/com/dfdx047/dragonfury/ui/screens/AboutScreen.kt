@@ -98,9 +98,8 @@ fun AboutScreen(vm: LauncherViewModel) {
             stringResource(R.string.about_original_title),
             Icons.Filled.Favorite,
             modifier = Modifier.fillMaxWidth(),
-            subtitle = "NovaPowers · Windows / Linux",
+            subtitle = "NovaPowers · Windows / Linux\n\n" + stringResource(R.string.about_original_text),
         ) {
-            Text(stringResource(R.string.about_original_text), style = MaterialTheme.typography.bodySmall)
             FilledTonalButton(onClick = { open(DragonFuryApp.ORIGINAL_PROJECT_URL) }, modifier = Modifier.fillMaxWidth()) {
                 Text("novapowers0/DBZ-Budokai-3-HD-Collection", maxLines = 1)
             }
@@ -111,9 +110,8 @@ fun AboutScreen(vm: LauncherViewModel) {
             stringResource(R.string.about_port_title),
             Icons.Filled.PhoneAndroid,
             modifier = Modifier.fillMaxWidth(),
-            subtitle = stringResource(R.string.about_developer, DragonFuryApp.DEVELOPER),
+            subtitle = stringResource(R.string.about_developer, DragonFuryApp.DEVELOPER) + "\n\n" + stringResource(R.string.about_port_text),
         ) {
-            Text(stringResource(R.string.about_port_text), style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(onClick = { open(DragonFuryApp.GITHUB_URL) }, modifier = Modifier.weight(1f)) {
                     Text("GitHub", maxLines = 1)

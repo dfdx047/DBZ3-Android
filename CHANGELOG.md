@@ -3,6 +3,53 @@
 All notable changes to Dragon Fury. Release notes in three languages are in
 [`docs/releases/`](docs/releases/). Detailed engineering log (Portuguese): [`docs/ESTADO.md`](docs/ESTADO.md).
 
+## 0.8.0 — 2026-11-28
+
+Installs over 0.7.x without uninstalling: same package and signature, higher version code (38). Saves,
+options and imported games stay. Universal APK (ARMv8.2 + ARMv8.0).
+
+### Performance & GPUs (Mali, Adreno & Xclipse)
+- **Wider Renut GPU compatibility** (patch `renut/0212`): dynamic bindless texture descriptor table
+  (2048–8192 slots instead of requiring 8192), automatic CPU BC texture decode when `shaderInt64` is
+  unavailable, and `D24_UNORM_S8_UINT` depth fallback when a driver lacks `D32_SFLOAT_S8_UINT`.
+- **Faster Renut across Mali & Adreno**: automatic `D24S8` depth on Mali and Qualcomm stock drivers
+  (halving depth bandwidth), bilinear/direct and lazy resolve mips (`0209`/`0210`), kept-open render
+  passes (`0211`), and automatic big-core CPU thread pinning (`swordman_renut_cores`, configurable in
+  Debug).
+- **Mali-G615 crash fix** (`0207`/`0208`): wrapped vertex-fetch index clamping fixes `TRANSLATION_FAULT`
+  at the end of fights at 1080p on Mali-G615 (Poco X6 Pro / Edge 50 Neo), with `VK_EXT_device_fault`
+  reporting in logs.
+- **Dedicated Samsung Xclipse (AMD RDNA) support**: proper detection in both launcher (`GpuProfile`) and
+  Renut (Samsung/AMD proprietary driver and RADV), preserving native `D32S8` depth.
+- **Turnip unlocked on Adreno 6xx with Renut**: no longer blocked behind the manual switch when using
+  Renut (kept for Xenia only).
+- **Tiered GPU auto-presets** (`GpuProfile`: Low / Mid / High) for Mali, Adreno and Xclipse (540p +
+  effects off on Mali-G57 and Adreno 619 / SD 4 Gen 1; light preset on Mali-G52 Bifrost; flagship
+  Mali/Immortalis unaffected) and automatic Renut memory policy (`banjo_renut_memory_policy`) on
+  devices with ≤ 6 GB RAM.
+- **Immediate Renut fallback prompt**: when `renut_support.txt` reports missing Vulkan features, the
+  launcher offers switching to Xenia or (on Adreno) opening Drivers to install Turnip on the 1st try.
+- **1080p resolution** on Renut and a standalone **Ultrawide** toggle independent of resolution.
+
+### Controls & Touch Pro
+- **Touch Pro**: *Casual*, *Competitive* and *Custom* presets with D-pad diagonals/dead zone/reach,
+  fixed/floating/dynamic analog stick, touch hit area, slide between buttons, double-press strip,
+  tap-to-hold, haptics, animated *How it works* guide, live touch-zone overlay, and *Try it* screen.
+- **Second analog stick (right stick, RX/RY)** and simultaneous **D-pad + Stick** (*Both*) mode across
+  Controls, in-game menu, layout editor and Touch Test.
+- **Accuracy & smoothness**: fixed macro timing bug in `HelperEngine` (pressing other buttons no longer
+  advances active macro sequences like *Charge Ki*), and removed per-frame allocations from
+  `TouchControlsView.onDraw()`.
+
+### Launcher, In-Game Menu & Cleanup
+- **Redesigned launcher**: 5 bottom tabs (side rail in low landscape) + *More*, `?` hint buttons, and
+  full **Button guide**.
+- **Redesigned in-game menu**: slide-out side panel matching the app theme; gear opens *Controls* and
+  pause opens *Game*.
+- **Contextual options & cleanup**: Xenia-only options hidden on Renut, Budokai 3-only options (Tag
+  Team, Online, HUB, Gateway) hidden on Budokai 1, Turnip A/B hidden on non-Adreno, and dead code
+  removed (unused MGR shader hashes/cvars, dead prefs/dialogs, duplicated `isAdreno6xx`).
+
 ## 0.7.1 — 2026-11-10
 
 Installs over 0.7.0 without uninstalling: same package and signature, higher version code. Saves,

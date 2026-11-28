@@ -67,8 +67,7 @@ fun ModsScreen(vm: LauncherViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            SectionCard(stringResource(R.string.mods_title), Icons.Filled.Extension, subtitle = stringResource(R.string.mods_subtitle)) {
-                Text(stringResource(R.string.mods_help), style = MaterialTheme.typography.bodySmall)
+            SectionCard(stringResource(R.string.mods_title), Icons.Filled.Extension, subtitle = stringResource(R.string.mods_subtitle) + "\n\n" + stringResource(R.string.mods_help)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(
                         onClick = { pickZip.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },

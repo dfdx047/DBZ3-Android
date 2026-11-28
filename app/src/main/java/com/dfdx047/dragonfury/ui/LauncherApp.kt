@@ -21,12 +21,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Gamepad
@@ -83,17 +87,22 @@ import com.dfdx047.dragonfury.ui.components.dragonBackdrop
 import com.dfdx047.dragonfury.ui.theme.DfColors
 import com.dfdx047.dragonfury.ui.theme.LogoStyle
 
-enum class LauncherTab(@StringRes val title: Int, val icon: ImageVector) {
-    HOME(R.string.tab_home, Icons.Filled.Home),
-    PERFORMANCE(R.string.tab_performance, Icons.Filled.Speed),
-    CONTROLS(R.string.tab_controls, Icons.Filled.Gamepad),
-    MODS(R.string.tab_mods, Icons.Filled.Extension),
-    TEXTURES(R.string.tab_textures, Icons.Filled.Texture),
-    CHEATS(R.string.tab_cheats, Icons.Filled.AutoFixHigh),
-    DRIVERS(R.string.tab_drivers, Icons.Filled.Memory),
-    SETTINGS(R.string.tab_settings, Icons.Filled.Settings),
-    DEBUG(R.string.tab_debug, Icons.Filled.BugReport),
-    ABOUT(R.string.tab_about, Icons.Filled.Info),
+/**
+ * As abas. [main] (0.8): as cinco do rodape (Inicio, Desempenho, Controles, Ajustes, Mais); as outras abrem pela aba
+ * Mais, com [desc] na lista e uma barra com voltar em cima.
+ */
+enum class LauncherTab(@StringRes val title: Int, val icon: ImageVector, val main: Boolean, @StringRes val desc: Int = 0) {
+    HOME(R.string.tab_home, Icons.Filled.Home, true),
+    PERFORMANCE(R.string.tab_performance, Icons.Filled.Speed, true),
+    CONTROLS(R.string.tab_controls, Icons.Filled.Gamepad, true),
+    SETTINGS(R.string.tab_settings, Icons.Filled.Settings, true),
+    MORE(R.string.tab_more, Icons.Filled.Apps, true),
+    DRIVERS(R.string.tab_drivers, Icons.Filled.Memory, false, R.string.more_drivers_desc),
+    MODS(R.string.tab_mods, Icons.Filled.Extension, false, R.string.more_mods_desc),
+    TEXTURES(R.string.tab_textures, Icons.Filled.Texture, false, R.string.more_textures_desc),
+    CHEATS(R.string.tab_cheats, Icons.Filled.AutoFixHigh, false, R.string.more_cheats_desc),
+    DEBUG(R.string.tab_debug, Icons.Filled.BugReport, false, R.string.more_debug_desc),
+    ABOUT(R.string.tab_about, Icons.Filled.Info, false, R.string.more_about_desc),
     ;
 
     /** Mods, texturas e cheats sao do codigo do Budokai 3 (port de PC): no Budokai 1 a aba nao aparece. */
@@ -118,7 +127,24 @@ fun LauncherApp(vm: LauncherViewModel) {
         contentWindowInsets = WindowInsets(0),
         containerColor = MaterialTheme.colorScheme.background,
     ) { inner ->
-        Column(
+        // Trocar para o Budokai 1 numa aba so do Budokai 3: volta ao Inicio.
+        if (!tab.availableFor(vm.game)) tab = LauncherTab.HOME
+        val tabs = LauncherTab.entries.filter { it.main }
+        // Voltar numa aba da lista Mais volta a lista.
+        androidx.activity.compose.BackHandler(enabled = !tab.main) { tab = LauncherTab.MORE }
+        val body: @Composable (Modifier) -> Unit = { m ->
+            Box(m) {
+                if (tab.main) {
+                    TabContent(tab, vm) { tab = it }
+                } else {
+                    Column(Modifier.fillMaxSize()) {
+                        SubHeader(tab) { tab = LauncherTab.MORE }
+                        Box(Modifier.weight(1f).fillMaxWidth()) { TabContent(tab, vm) { tab = it } }
+                    }
+                }
+            }
+        }
+        androidx.compose.foundation.layout.BoxWithConstraints(
             Modifier
                 .fillMaxSize()
                 .padding(inner)
@@ -129,21 +155,30 @@ fun LauncherApp(vm: LauncherViewModel) {
                 )
                 .windowInsetsPadding(WindowInsets.safeDrawing),
         ) {
-            Header()
-            BusyBar(vm.busy)
-            // Trocar para o Budokai 1 numa aba so do Budokai 3: volta ao Inicio.
-            if (!tab.availableFor(vm.game)) tab = LauncherTab.HOME
-            val tabs = LauncherTab.entries.filter { it.availableFor(vm.game) }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                TabContent(tab, vm) { tab = it }
+            // Paisagem baixa (telemoveis deitados, portateis 16:9): abas numa barra lateral e sem cabecalho, para o
+            // conteudo ter a altura toda (0.8).
+            val side = maxWidth > maxHeight && maxHeight < 600.dp
+            if (side) {
+                Row(Modifier.fillMaxSize()) {
+                    SideTabs(tabs, if (tab.main) tab else LauncherTab.MORE) { tab = it }
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        BusyBar(vm.busy)
+                        body(Modifier.weight(1f).fillMaxWidth())
+                    }
+                }
+            } else {
+                Column(Modifier.fillMaxSize()) {
+                    Header()
+                    BusyBar(vm.busy)
+                    body(Modifier.weight(1f).fillMaxWidth())
+                    BottomTabs(tabs, if (tab.main) tab else LauncherTab.MORE) { tab = it }
+                }
             }
-            BottomTabs(tabs, tab) { tab = it }
         }
     }
 
-    if (vm.showGpuNotice) GpuNotice(vm, openTab = { tab = it })
     if (vm.showUpdateDialog) UpdateDialog(vm)
-    else if (vm.renutCrashes > 0) RenutCrashDialog(vm)
+    else if (vm.renutCrashes > 0) RenutCrashDialog(vm, openTab = { tab = it })
     vm.error?.let { ErrorDialog(vm, it) }
 }
 
@@ -159,33 +194,22 @@ private fun Header() {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("DRAGON FURY", style = LogoStyle, color = DfColors.Gold)
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.weight(1f))
         Text(
-            stringResource(R.string.header_subtitle),
+            "v" + com.dfdx047.dragonfury.BuildConfig.VERSION_NAME,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
 /**
- * Barra das abas em baixo (mais facil de alcancar com o polegar), com icone e nome como as abas
- * antigas. A aba atual ganha uma capsula laranja atras do icone e uma faixa de energia
- * (dourado -> laranja -> azul) corre por cima da barra. Rola na horizontal quando nao cabem.
+ * Barra das abas em baixo (mais facil de alcancar com o polegar): cinco abas de largura igual (0.8; antes eram dez,
+ * a rolar). A aba atual ganha uma capsula laranja atras do icone e uma faixa de energia (dourado -> laranja -> azul)
+ * corre por cima da barra.
  */
 @Composable
 private fun BottomTabs(tabs: List<LauncherTab>, selected: LauncherTab, onSelect: (LauncherTab) -> Unit) {
-    val scroll = rememberScrollState()
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val itemWidth = 78.dp
-    // Mantem a aba atual a vista (ex.: aberta por um atalho de outra aba).
-    LaunchedEffect(selected) {
-        val px = with(density) { itemWidth.toPx() }
-        val target = (tabs.indexOf(selected) * px - px * 1.5f).toInt().coerceIn(0, scroll.maxValue)
-        scroll.animateScrollTo(target)
-    }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 0.dp) {
         Row(
             Modifier
@@ -196,9 +220,7 @@ private fun BottomTabs(tabs: List<LauncherTab>, selected: LauncherTab, onSelect:
                         size = androidx.compose.ui.geometry.Size(size.width, 2.dp.toPx()),
                     )
                 }
-                .horizontalScroll(scroll)
                 .padding(horizontal = 4.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             tabs.forEach { t ->
@@ -206,7 +228,7 @@ private fun BottomTabs(tabs: List<LauncherTab>, selected: LauncherTab, onSelect:
                 val pill by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, label = "tab")
                 Column(
                     Modifier
-                        .width(itemWidth)
+                        .weight(1f)
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { onSelect(t) }
                         .padding(vertical = 4.dp),
@@ -236,9 +258,140 @@ private fun BottomTabs(tabs: List<LauncherTab>, selected: LauncherTab, onSelect:
                         fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
                         color = if (on) DfColors.Gold else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 3.dp),
                     )
+                }
+            }
+        }
+    }
+}
+
+/** As abas numa coluna a esquerda (paisagem), com a mesma capsula da barra de baixo. */
+@Composable
+private fun SideTabs(tabs: List<LauncherTab>, selected: LauncherTab, onSelect: (LauncherTab) -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxHeight()) {
+        Column(
+            Modifier
+                .fillMaxHeight()
+                .width(92.dp)
+                .drawBehind {
+                    drawRect(
+                        Brush.verticalGradient(listOf(DfColors.Gold, DfColors.Orange, DfColors.KiBlue.copy(alpha = 0.6f))),
+                        topLeft = androidx.compose.ui.geometry.Offset(size.width - 2.dp.toPx(), 0f),
+                        size = androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height),
+                    )
+                }
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            tabs.forEach { t ->
+                val on = t == selected
+                Column(
+                    Modifier
+                        .width(84.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onSelect(t) }
+                        .padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        Modifier
+                            .size(width = 52.dp, height = 30.dp)
+                            .background(
+                                if (on) Brush.horizontalGradient(listOf(DfColors.Gold, DfColors.Orange))
+                                else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)),
+                                RoundedCornerShape(50),
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            t.icon,
+                            null,
+                            tint = if (on) Color(0xFF2B1000) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Text(
+                        stringResource(t.title),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                        color = if (on) DfColors.Gold else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 3.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Barra de uma aba aberta pela lista Mais: voltar e o nome. */
+@Composable
+private fun SubHeader(tab: LauncherTab, onBack: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 4.dp, end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        androidx.compose.material3.IconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
+        }
+        Text(
+            stringResource(tab.title),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+/** Aba Mais: as abas que nao estao no rodape, cada uma numa linha com icone, nome e uma frase. */
+@Composable
+private fun MoreScreen(vm: LauncherViewModel, goTo: (LauncherTab) -> Unit) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        LauncherTab.entries.filter { !it.main && it.availableFor(vm.game) }.forEach { t ->
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { goTo(t) },
+            ) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .background(DfColors.Orange.copy(alpha = 0.14f), RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(t.icon, null, tint = DfColors.Gold, modifier = Modifier.size(22.dp))
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(t.title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            stringResource(t.desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -327,7 +480,9 @@ private fun BusyBar(busy: Busy?) {
 
 @Composable
 private fun TabContent(tab: LauncherTab, vm: LauncherViewModel, goTo: (LauncherTab) -> Unit) {
-    Box(Modifier.fillMaxSize()) {
+    // Em telas largas o conteudo fica numa coluna central (cartoes de 760 dp no maximo, nao esticados de ponta a ponta).
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+      Box(Modifier.fillMaxHeight().widthIn(max = 760.dp).fillMaxWidth()) {
         when (tab) {
             LauncherTab.HOME -> HomeScreen(vm, goTo)
             LauncherTab.PERFORMANCE -> PerformanceScreen(vm)
@@ -339,43 +494,10 @@ private fun TabContent(tab: LauncherTab, vm: LauncherViewModel, goTo: (LauncherT
             LauncherTab.SETTINGS -> SettingsScreen(vm)
             LauncherTab.DEBUG -> DebugScreen(vm)
             LauncherTab.ABOUT -> AboutScreen(vm)
+            LauncherTab.MORE -> MoreScreen(vm, goTo)
         }
+      }
     }
-}
-
-/**
- * Aviso de primeiro arranque (e pelo Sobre): em que GPUs/drivers o jogo foi otimizado
- * e o que fazer nas Mali. Fechar marca-o como visto.
- */
-@Composable
-private fun GpuNotice(vm: LauncherViewModel, openTab: (LauncherTab) -> Unit) {
-    AlertDialog(
-        onDismissRequest = { vm.dismissGpuNotice() },
-        title = { Text(stringResource(R.string.gpu_notice_title)) },
-        text = {
-            Text(
-                stringResource(R.string.gpu_notice_text),
-                modifier = Modifier
-                    .heightIn(max = 360.dp)
-                    .verticalScroll(rememberScrollState()),
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = { vm.dismissGpuNotice() }) { Text(stringResource(R.string.gpu_notice_ok)) }
-        },
-        dismissButton = {
-            Row {
-                TextButton(onClick = {
-                    vm.dismissGpuNotice()
-                    openTab(LauncherTab.DRIVERS)
-                }) { Text(stringResource(R.string.tab_drivers)) }
-                TextButton(onClick = {
-                    vm.dismissGpuNotice()
-                    openTab(LauncherTab.PERFORMANCE)
-                }) { Text(stringResource(R.string.tab_performance)) }
-            }
-        },
-    )
 }
 
 @Composable
@@ -425,13 +547,15 @@ private fun UpdateDialog(vm: LauncherViewModel) {
 }
 
 /**
- * O Renut fechou o jogo (RenutCrash): pede os logs (Exportar logs, issues) e, do 2.o crash seguido em diante, pergunta se
- * o jogador quer o Xenia por agora nesse jogo. Nunca troca sozinho.
+ * O Renut fechou o jogo (RenutCrash): pede os logs (Exportar logs, issues). Se o driver nao tiver os recursos do
+ * Renut (falha deterministica em renut_support.txt), ja oferece na 1a tentativa trocar para Xenia ou (em Adreno)
+ * instalar um driver Turnip; nos demais crashes, pergunta a partir do 2o seguido. Nunca troca sozinho.
  */
 @Composable
-private fun RenutCrashDialog(vm: LauncherViewModel) {
+private fun RenutCrashDialog(vm: LauncherViewModel, openTab: (LauncherTab) -> Unit) {
     val context = LocalContext.current
-    val ask = vm.renutCrashes >= 2
+    val unsupportedDriver = vm.renutCrashReason.isNotEmpty()
+    val ask = unsupportedDriver || vm.renutCrashes >= 2
     val issues = DragonFuryApp.GITHUB_URL + "/issues"
     AlertDialog(
         onDismissRequest = { vm.answerRenutCrash(false) },
@@ -441,14 +565,26 @@ private fun RenutCrashDialog(vm: LauncherViewModel) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 // Em paisagem o aviso nao cabe: a pergunta primeiro.
                 if (ask) {
-                    Text(stringResource(R.string.renut_crash_ask, vm.renutCrashes), fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (unsupportedDriver) stringResource(R.string.renut_crash_ask_driver)
+                        else stringResource(R.string.renut_crash_ask, vm.renutCrashes),
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
                 Text(stringResource(R.string.renut_crash_text))
-                if (vm.renutCrashReason.isNotEmpty()) Text(stringResource(R.string.renut_crash_reason, vm.renutCrashReason))
+                if (unsupportedDriver) Text(stringResource(R.string.renut_crash_reason, vm.renutCrashReason))
                 androidx.compose.foundation.text.selection.SelectionContainer {
                     Text(issues, style = MaterialTheme.typography.bodySmall)
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (vm.isAdreno && unsupportedDriver) {
+                        androidx.compose.material3.FilledTonalButton(onClick = {
+                            vm.answerRenutCrash(false)
+                            openTab(LauncherTab.DRIVERS)
+                        }) {
+                            Text(stringResource(R.string.renut_crash_drivers))
+                        }
+                    }
                     androidx.compose.material3.OutlinedButton(onClick = { vm.exportLogs(context) }, enabled = vm.busy == null) {
                         Text(stringResource(R.string.export_logs))
                     }

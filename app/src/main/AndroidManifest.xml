@@ -73,6 +73,14 @@
             android:theme="@style/Theme.DragonFury.Editor"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
 
+        <!-- Area de teste do Toque Pro (paisagem, como o jogo). -->
+        <activity
+            android:name=".controls.TouchTestActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@style/Theme.DragonFury.Editor"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
+
         <!-- Partilha do APK descarregado com o instalador do sistema. -->
         <provider
             android:name="androidx.core.content.FileProvider"

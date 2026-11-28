@@ -1,0 +1,224 @@
+Dragon Fury renut/0210: a scaled resolve with one host mip level (1.5x, 2x) draws level 1 straight into the texture,
+through a framebuffer over that level (plume: the framebuffer takes the view's level size, and levelBarrier moves one
+level between layouts), instead of into a scratch target copied into it afterwards. At 1080p a Budokai 3 fight frame
+has 15 such resolves, six of them full screen. swordman_renut_resolve_mips_direct = false goes back to the copy.
+
+--- a/app/thirdparty/plume/plume_render_interface.h
++++ b/app/thirdparty/plume/plume_render_interface.h
+@@ -171,6 +171,10 @@
+         virtual void begin() = 0;
+         virtual void end() = 0;
+         virtual void barriers(RenderBarrierStages stages, const RenderBufferBarrier *bufferBarriers, uint32_t bufferBarriersCount, const RenderTextureBarrier *textureBarriers, uint32_t textureBarriersCount) = 0;
++        // Dragon Fury (renut/0210): one mip level of a texture from layout 'from' to 'to' (graphics stages), without
++        // changing the layout the texture is tracked in: the caller puts the level back before anything else uses the
++        // texture. False where the backend has no such barrier (the caller then does without).
++        virtual bool levelBarrier(RenderTexture *texture, uint32_t mipLevel, RenderTextureLayout from, RenderTextureLayout to) { return false; }
+         virtual void dispatch(uint32_t threadGroupCountX, uint32_t threadGroupCountY, uint32_t threadGroupCountZ) = 0;
+         virtual void traceRays(uint32_t width, uint32_t height, uint32_t depth, RenderBufferReference shaderBindingTable, const RenderShaderBindingGroupsInfo &shaderBindingGroupsInfo) = 0;
+         virtual void drawInstanced(uint32_t vertexCountPerInstance, uint32_t instanceCount, uint32_t startVertexLocation, uint32_t startInstanceLocation) = 0;
+--- a/app/thirdparty/plume/plume_vulkan.h
++++ b/app/thirdparty/plume/plume_vulkan.h
+@@ -390,6 +390,7 @@
+         void begin() override;
+         void end() override;
+         void barriers(RenderBarrierStages stages, const RenderBufferBarrier *bufferBarriers, uint32_t bufferBarriersCount, const RenderTextureBarrier *textureBarriers, uint32_t textureBarriersCount) override;
++        bool levelBarrier(RenderTexture *texture, uint32_t mipLevel, RenderTextureLayout from, RenderTextureLayout to) override;  // Dragon Fury (renut/0210)
+         void dispatch(uint32_t threadGroupCountX, uint32_t threadGroupCountY, uint32_t threadGroupCountZ) override;
+         void traceRays(uint32_t width, uint32_t height, uint32_t depth, RenderBufferReference shaderBindingTable, const RenderShaderBindingGroupsInfo &shaderBindingGroupsInfo) override;
+         void drawInstanced(uint32_t vertexCountPerInstance, uint32_t instanceCount, uint32_t startVertexLocation, uint32_t startInstanceLocation) override;
+--- a/app/thirdparty/plume/plume_vulkan.cpp
++++ b/app/thirdparty/plume/plume_vulkan.cpp
+@@ -3407,6 +3407,12 @@
+             if (i == 0) {
+                 width = uint32_t(colorAttachment->desc.width);
+                 height = colorAttachment->desc.height;
++                // Dragon Fury (renut/0210): a view of a lower mip level is that level's size.
++                if (desc.colorAttachmentViews && desc.colorAttachmentViews[i]) {
++                    const uint32_t mip = static_cast<const VulkanTextureView *>(desc.colorAttachmentViews[i])->desc.mipSlice;
++                    width = std::max(1u, width >> mip);
++                    height = std::max(1u, height >> mip);
++                }
+             }
+ 
+             VkAttachmentReference reference = {};
+@@ -3877,6 +3883,34 @@
+         vkCmdPipelineBarrier(vk, srcStageMask, dstStageMask, 0, 0, nullptr, uint32_t(bufferMemoryBarriers.size()), bufferMemoryBarriers.data(), uint32_t(imageMemoryBarriers.size()), imageMemoryBarriers.data());
+     }
+ 
++    // Dragon Fury (renut/0210): see RenderCommandList::levelBarrier.
++    bool VulkanCommandList::levelBarrier(RenderTexture *texture, uint32_t mipLevel, RenderTextureLayout from, RenderTextureLayout to) {
++        VulkanTexture *interfaceTexture = static_cast<VulkanTexture *>(texture);
++        if (interfaceTexture == nullptr || mipLevel >= interfaceTexture->desc.mipLevels) {
++            return false;
++        }
++#if defined(__ANDROID__)
++        endReason = 1;  // Zandatsu (renut/0027): o que fechou o passe
++#endif
++        endActiveRenderPass();
++        VkImageMemoryBarrier barrier = {};
++        barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
++        barrier.srcAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
++        barrier.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
++        barrier.oldLayout = toImageLayout(from);
++        barrier.newLayout = toImageLayout(to);
++        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++        barrier.image = interfaceTexture->vk;
++        barrier.subresourceRange.aspectMask = toAspectFlags(interfaceTexture->desc.format, interfaceTexture->desc.flags);
++        barrier.subresourceRange.baseMipLevel = mipLevel;
++        barrier.subresourceRange.levelCount = 1;
++        barrier.subresourceRange.layerCount = interfaceTexture->desc.arraySize;
++        const VkPipelineStageFlags stages = VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
++        vkCmdPipelineBarrier(vk, stages, stages, 0, 0, nullptr, 0, nullptr, 1, &barrier);
++        return true;
++    }
++
+     void VulkanCommandList::dispatch(uint32_t threadGroupCountX, uint32_t threadGroupCountY, uint32_t threadGroupCountZ) {
+         assert(activeComputePipelineLayout != nullptr);
+ 
+--- a/app/src/renut_engine/gpu/render/textures.h
++++ b/app/src/renut_engine/gpu/render/textures.h
+@@ -57,6 +57,11 @@
+   // Level 0 without the fetch swizzle, which the levels are made from.
+   std::unique_ptr<plume::RenderTextureView> level0_view;
+   uint32_t level0_slot = UINT32_MAX;
++  // Dragon Fury (renut/0210): level 1 as a render target, which UpdateResolveMipsLocked draws into directly (no scratch
++  // target and copy); 'level1_failed' when the backend could not make it.
++  std::unique_ptr<plume::RenderTextureView> level1_target_view;
++  std::unique_ptr<plume::RenderFramebuffer> level1_framebuffer;
++  bool level1_failed = false;
+   // A stacked 2D texture: a host 2D array (every layer in every mip), though
+   // the shaders fetch it with 3D fetches (dimension k3D).
+   bool stacked = false;
+--- a/app/src/renut_engine/gpu/render/textures.cpp
++++ b/app/src/renut_engine/gpu/render/textures.cpp
+@@ -40,6 +40,9 @@
+ // Dragon Fury (renut/0209): os niveis de mip dos resolves com uma amostra bilinear por texel (textures.cpp).
+ REXCVAR_DEFINE_BOOL(swordman_renut_resolve_mips_bilinear, true, "SwordMan",
+                     "Renut: niveis de mip dos resolves com uma amostra bilinear (em vez de quatro leituras)");
++// Dragon Fury (renut/0210): o nivel 1 desenhado direto na textura (sem alvo temporario e copia).
++REXCVAR_DEFINE_BOOL(swordman_renut_resolve_mips_direct, true, "SwordMan",
++                    "Renut: nivel 1 dos resolves desenhado direto na textura (sem copia)");
+ 
+ REXCVAR_DECLARE(int32_t, banjo_renut_diag_draw_log_s);  // Dragon Burst: draw.cpp
+ 
+@@ -777,6 +780,9 @@
+     Video::FreeTextureSlotLocked(t.level0_slot);
+   t.level0_slot = UINT32_MAX;
+   Video::RetireLocked(std::move(t.level0_view));
++  Video::RetireLocked(std::move(t.level1_framebuffer));  // Dragon Fury (renut/0210)
++  Video::RetireLocked(std::move(t.level1_target_view));
++  t.level1_failed = false;
+   Video::RetireLocked(std::move(t.copy_framebuffer));  // banjo-nx (2026-10-18)
+   Video::RetireLocked(std::move(t.view));
+   Video::RetireLocked(std::move(t.texture));
+@@ -1765,6 +1771,59 @@
+                                   (rect.right + align - 1) & ~(align - 1),
+                                   (rect.bottom + align - 1) & ~(align - 1));
+   TransitionTextureLocked(&t, plume::RenderTextureLayout::SHADER_READ);
++
++  // Dragon Fury (renut/0210): one host level (1.5x and 2x): drawn straight into level 1 of the texture, through a
++  // framebuffer over that level, while level 0 is read. Only level 1 changes layout (levelBarrier), and goes back to
++  // SHADER_READ, the layout the texture is tracked in. Saves the scratch target's load and the copy: at 1080p six
++  // full-screen resolves a frame of a Budokai 3 fight.
++  if (count == 1 && !t.level1_failed && REXCVAR_GET(swordman_renut_resolve_mips_direct)) {
++    if (!t.level1_framebuffer) {
++      plume::RenderTextureViewDesc vd = plume::RenderTextureViewDesc::Texture2D(t.host_format);
++      vd.mipSlice = 1;
++      vd.mipLevels = 1;
++      t.level1_target_view = t.texture->createTextureView(vd);
++      if (t.level1_target_view) {
++        const plume::RenderTextureView *views[] = {t.level1_target_view.get()};
++        plume::RenderFramebufferDesc fd;
++        fd.colorAttachmentViews = views;
++        fd.colorAttachmentsCount = 1;
++        t.level1_framebuffer = Video::Device()->createFramebuffer(fd);
++      }
++      if (!t.level1_framebuffer)
++        t.level1_failed = true;
++    }
++    const uint32_t width = std::max(1u, t.alloc_width >> 1);
++    const uint32_t height = std::max(1u, t.alloc_height >> 1);
++    const plume::RenderRect region(std::min(aligned.left >> 1, int32_t(width)), std::min(aligned.top >> 1, int32_t(height)),
++                                   std::min((aligned.right + 1) >> 1, int32_t(width)),
++                                   std::min((aligned.bottom + 1) >> 1, int32_t(height)));
++    if (t.level1_framebuffer && region.right > region.left && region.bottom > region.top &&
++        cmd->levelBarrier(t.texture.get(), 1, plume::RenderTextureLayout::SHADER_READ,
++                          plume::RenderTextureLayout::COLOR_WRITE)) {
++      cmd->setFramebuffer(t.level1_framebuffer.get());
++      cmd->setGraphicsPipelineLayout(s.utility_layout.get());
++      cmd->setPipeline(pipeline);
++      cmd->setGraphicsDescriptorSet(s.texture_set.get(), 0);
++      cmd->setGraphicsDescriptorSet(s.sampler_set.get(), 1);
++      cmd->setViewports(plume::RenderViewport(0.0f, 0.0f, float(width), float(height)));
++      cmd->setScissors(region);
++      UtilityPush push{};
++      push.scale[0] = push.scale[1] = 1.0f;
++      push.texture_index = source_slot;
++      push.sampler_index = bilinear ? kLinearClampSamplerSlot : kPointClampSamplerSlot;
++      push.param0 = 2.0f;
++      push.param1 = bilinear ? 1.0f : 0.0f;
++      cmd->setGraphicsPushConstants(0, &push, 0, sizeof(push));
++      swordman::gpu_markers::Info marker_info;
++      marker_info.kind = swordman::gpu_markers::kMip;
++      const uint32_t marker = swordman::gpu_markers::Before(cmd, marker_info);
++      cmd->drawInstanced(3, 1, 0, 0);
++      swordman::gpu_markers::After(cmd, marker);
++      cmd->levelBarrier(t.texture.get(), 1, plume::RenderTextureLayout::COLOR_WRITE,
++                        plume::RenderTextureLayout::SHADER_READ);
++      return;
++    }
++  }
+   uint32_t source = source_slot;
+   for (uint32_t i = 0; i < count; ++i) {
+     const uint32_t level = i + 1;
+--- a/app/src/renut_engine/gpu/banjo_renut_record.cpp
++++ b/app/src/renut_engine/gpu/banjo_renut_record.cpp
+@@ -52,7 +52,7 @@
+   kSetIndexBuffer, kSetVertexBuffers, kSetViewports, kSetScissors, kSetFramebuffer, kSetDepthBias,
+   kSetStencilReference, kClearColor, kClearDepthStencil, kCopyBufferRegion, kCopyTextureRegion, kCopyBuffer,
+   kCopyTexture, kResolveTexture, kResolveTextureRegion, kDiscardTexture, kResetQueryPool, kWriteTimestamp,
+-  kBlendConstants, kMarker /* SwordMan (Android, patch 0014) */, kOpCount
++  kBlendConstants, kMarker /* SwordMan (Android, patch 0014) */, kLevelBarrier /* Dragon Fury (renut/0210) */, kOpCount
+ };
+ 
+ struct Header {
+@@ -157,6 +157,7 @@
+ struct U32x4 { uint32_t a, b, c, d; };
+ struct DrawIndexed { uint32_t count, instances, first; int32_t base; uint32_t first_instance; };
+ struct Ptr { const void *p; };
++struct LevelBarrierHead { plume::RenderTexture *texture; uint32_t mip, from, to; };  // Dragon Fury (renut/0210)
+ struct PushHead { uint32_t range, offset, size; };
+ struct SetHead { void *set; uint32_t index, count; };
+ struct RootHead { plume::RenderBufferReference ref; uint32_t index; };
+@@ -316,6 +317,11 @@
+       break;
+     }
+     case kMarker: { const MarkerHead &m = At<MarkerHead>(p); m.fn(cmd, m.offset, m.value); break; }  // SwordMan
++    case kLevelBarrier: {  // Dragon Fury (renut/0210)
++      const LevelBarrierHead &b = At<LevelBarrierHead>(p);
++      cmd->levelBarrier(b.texture, b.mip, plume::RenderTextureLayout(b.from), plume::RenderTextureLayout(b.to));
++      break;
++    }
+     default:
+       REXLOG_ERROR("[renut] record worker: unknown command {}", h.op);
+       return;
+@@ -555,6 +561,18 @@
+     Unsupported("acceleration structures");
+   }
+   void discardTexture(const plume::RenderTexture *texture) override { PutPtr(kDiscardTexture, texture); }
++  // Dragon Fury (renut/0210): recorded for the worker, which replays it into the device's list (Vulkan on Android, which
++  // has it; elsewhere false, and the caller does without).
++  bool levelBarrier(plume::RenderTexture *texture, uint32_t mip, plume::RenderTextureLayout from,
++                    plume::RenderTextureLayout to) override {
++#if defined(__ANDROID__)
++    Put(Emit(kLevelBarrier, Size<LevelBarrierHead>()), LevelBarrierHead{texture, mip, uint32_t(from), uint32_t(to)});
++    Done();
++    return true;
++#else
++    return false;
++#endif
++  }
+   void resetQueryPool(const plume::RenderQueryPool *pool, uint32_t first, uint32_t count) override {
+     Put(Emit(kResetQueryPool, Size<QueryHead>()), QueryHead{pool, first, count});
+     Done();

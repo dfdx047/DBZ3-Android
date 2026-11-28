@@ -125,6 +125,7 @@ fun ControlsEditor(
                     editMode = true
                     style = prefs.controlStyle
                     directional = prefs.directional
+                    rightStickEnabled = prefs.rightStick
                     badge = prefs.buttonBadge
                     editListener = object : TouchControlsView.EditListener {
                         override fun onSelected(id: String?) {
@@ -144,6 +145,7 @@ fun ControlsEditor(
                 v.selectedId = selected
                 v.style = prefs.controlStyle
                 v.directional = prefs.directional
+                v.rightStickEnabled = prefs.rightStick
                 v.badge = prefs.buttonBadge
             },
             modifier = Modifier.fillMaxSize(),

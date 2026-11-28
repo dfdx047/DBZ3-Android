@@ -28,22 +28,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.dfdx047.dragonfury.R
 import com.dfdx047.dragonfury.data.AppLanguage
 import com.dfdx047.dragonfury.data.DarkMode
+import com.dfdx047.dragonfury.data.Game
 import com.dfdx047.dragonfury.data.GameOrientation
 import com.dfdx047.dragonfury.data.ThemeMode
 import com.dfdx047.dragonfury.ui.LauncherViewModel
-import com.dfdx047.dragonfury.ui.components.Level
 import com.dfdx047.dragonfury.ui.components.SectionCard
 import com.dfdx047.dragonfury.ui.components.SettingDropdown
 import com.dfdx047.dragonfury.ui.components.SettingSegmented
 import com.dfdx047.dragonfury.ui.components.SettingSlider
 import com.dfdx047.dragonfury.ui.components.SettingSwitch
-import com.dfdx047.dragonfury.ui.components.StatusLine
 import kotlin.math.roundToInt
 
 /**
@@ -54,7 +52,7 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsScreen(vm: LauncherViewModel) {
     val c = vm.config
-    val context = LocalContext.current
+    val isB3 = vm.game == Game.B3
 
     Column(
         Modifier
@@ -63,7 +61,6 @@ fun SettingsScreen(vm: LauncherViewModel) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        StatusLine(stringResource(R.string.settings_saved_note), Level.INFO)
 
         // ----------------------------------------------------------------- audio
         SectionCard(stringResource(R.string.settings_audio), Icons.Filled.VolumeUp) {
@@ -85,31 +82,33 @@ fun SettingsScreen(vm: LauncherViewModel) {
                 selected = c.gameLanguage,
                 onSelect = { v -> vm.updateConfig { it.copy(gameLanguage = v) } },
             )
-            SettingSwitch(
-                stringResource(R.string.settings_tag_team),
-                stringResource(R.string.settings_tag_team_sub),
-                checked = c.tagTeam,
-            ) { on -> vm.updateConfig { it.copy(tagTeam = on) } }
-            SettingSwitch(
-                stringResource(R.string.settings_online),
-                stringResource(R.string.settings_online_sub),
-                checked = c.online,
-            ) { on -> vm.updateConfig { it.copy(online = on) } }
-            SettingSwitch(
-                stringResource(R.string.settings_form_select),
-                stringResource(R.string.settings_form_select_sub),
-                checked = c.formSelect,
-            ) { on -> vm.updateConfig { it.copy(formSelect = on) } }
-            SettingSwitch(
-                stringResource(R.string.settings_hub),
-                stringResource(R.string.settings_hub_sub),
-                checked = c.hub,
-            ) { on -> vm.updateConfig { it.copy(hub = on) } }
-            SettingSwitch(
-                stringResource(R.string.settings_tutorials),
-                stringResource(R.string.settings_tutorials_sub),
-                checked = c.tutorials,
-            ) { on -> vm.updateConfig { it.copy(tutorials = on) } }
+            if (isB3) {
+                SettingSwitch(
+                    stringResource(R.string.settings_tag_team),
+                    stringResource(R.string.settings_tag_team_sub),
+                    checked = c.tagTeam,
+                ) { on -> vm.updateConfig { it.copy(tagTeam = on) } }
+                SettingSwitch(
+                    stringResource(R.string.settings_online),
+                    stringResource(R.string.settings_online_sub),
+                    checked = c.online,
+                ) { on -> vm.updateConfig { it.copy(online = on) } }
+                SettingSwitch(
+                    stringResource(R.string.settings_form_select),
+                    stringResource(R.string.settings_form_select_sub),
+                    checked = c.formSelect,
+                ) { on -> vm.updateConfig { it.copy(formSelect = on) } }
+                SettingSwitch(
+                    stringResource(R.string.settings_hub),
+                    stringResource(R.string.settings_hub_sub),
+                    checked = c.hub,
+                ) { on -> vm.updateConfig { it.copy(hub = on) } }
+                SettingSwitch(
+                    stringResource(R.string.settings_tutorials),
+                    stringResource(R.string.settings_tutorials_sub),
+                    checked = c.tutorials,
+                ) { on -> vm.updateConfig { it.copy(tutorials = on) } }
+            }
             SettingSegmented(
                 title = stringResource(R.string.orientation),
                 options = listOf(
@@ -122,29 +121,26 @@ fun SettingsScreen(vm: LauncherViewModel) {
             )
         }
 
-        // ------------------------------------------------- Gateway (ISOs de PS2)
-        SectionCard(stringResource(R.string.settings_ps2), Icons.Filled.Album) {
-            Text(
-                stringResource(R.string.settings_ps2_sub),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            var pending by remember { mutableStateOf(Ps2Games.Kind.BUDOKAI2) }
-            val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-                if (uri != null) vm.importPs2(uri, pending)
-            }
-            for ((kind, label) in listOf(
-                Ps2Games.Kind.BUDOKAI to "Budokai (PS2)",
-                Ps2Games.Kind.BUDOKAI2 to "Budokai 2 (PS2)",
-                Ps2Games.Kind.INFINITE_WORLD to "Infinite World (PS2)",
-            )) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, Modifier.weight(1f))
-                    if (kind in vm.ps2Installed) {
-                        Text("✓ ", color = MaterialTheme.colorScheme.primary)
-                    }
-                    FilledTonalButton(onClick = { pending = kind; pick.launch(arrayOf("*/*")) }) {
-                        Text(stringResource(R.string.settings_ps2_pick))
+        // ------------------------------------------------- Gateway (ISOs de PS2, exclusivo Budokai 3)
+        if (isB3) {
+            SectionCard(stringResource(R.string.settings_ps2), Icons.Filled.Album, subtitle = stringResource(R.string.settings_ps2_sub)) {
+                var pending by remember { mutableStateOf(Ps2Games.Kind.BUDOKAI2) }
+                val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+                    if (uri != null) vm.importPs2(uri, pending)
+                }
+                for ((kind, label) in listOf(
+                    Ps2Games.Kind.BUDOKAI to "Budokai (PS2)",
+                    Ps2Games.Kind.BUDOKAI2 to "Budokai 2 (PS2)",
+                    Ps2Games.Kind.INFINITE_WORLD to "Infinite World (PS2)",
+                )) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, Modifier.weight(1f))
+                        if (kind in vm.ps2Installed) {
+                            Text("✓ ", color = MaterialTheme.colorScheme.primary)
+                        }
+                        FilledTonalButton(onClick = { pending = kind; pick.launch(arrayOf("*/*")) }) {
+                            Text(stringResource(R.string.settings_ps2_pick))
+                        }
                     }
                 }
             }
@@ -189,22 +185,6 @@ fun SettingsScreen(vm: LauncherViewModel) {
                 checked = vm.checkUpdatesOnStart,
                 onChange = vm::setCheckUpdatesOnStart,
             )
-        }
-
-        // ----------------------------------------------------------------- ajuda
-        SectionCard(stringResource(R.string.debug_logs_title)) {
-            Text(
-                stringResource(R.string.error_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            androidx.compose.material3.OutlinedButton(
-                onClick = { vm.exportLogs(context) },
-                enabled = vm.busy == null,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.error_save_log))
-            }
         }
     }
 }

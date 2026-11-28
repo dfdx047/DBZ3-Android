@@ -69,7 +69,7 @@ O codegen não mudou entre 41f03b2 (v1.4.4.5) e 47ada97 (`dbz3_config.toml` e
 antiga e esses dois ficheiros mudarem, é preciso correr o codegen outra vez.
 
 ```fish
-cd ~/AndroidStudioProjects/DBZ3-Android
+cd ~/AndroidStudioProjects/DragonFury
 md5sum external/dbz3/dbz3_config.toml external/dbz3/dbz3_manifest.toml
 # cópia git: descarta os patches Android (voltam a ser aplicados) e salta para origin/master
 git -C external/dbz3 fetch origin

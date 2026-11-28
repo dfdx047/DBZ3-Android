@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Tv
@@ -41,6 +44,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -56,6 +60,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -111,15 +118,13 @@ class OverlayOwner : LifecycleOwner, SavedStateRegistryOwner {
     }
 }
 
-enum class InGameScreen { CLOSED, MENU, EDITOR, PORT }
+enum class InGameScreen { CLOSED, MENU, EDITOR }
 
 /** Ações do menu, implementadas pelo GameOverlay. */
 interface InGameActions {
     fun resume()
     fun openEditor()
     fun closeEditor()
-    fun openPortMenu()
-    fun openPortOptions()
     fun isInBattle(): Boolean
     /** Layout dos controles por toque em uso agora (luta, menus ou mapa do Dragon Universe). */
     fun currentLayoutKind(): LayoutKind = if (isInBattle()) LayoutKind.GAMEPLAY else LayoutKind.MENU
@@ -132,10 +137,10 @@ interface InGameActions {
 }
 
 /**
- * Menu do jogo (Voltar, Select + Start ou os botoes na tela), com o tema do launcher. Substitui o
- * menu rapido do PC (ImGui). Abas (LB/RB ou toque): Jogo, Video, Efeitos, Audio, Controles e
- * Depuracao; cada linha muda com as setas do comando ou com toque. So entram as opcoes que mudam
- * ao vivo; o resto (resolucao, FPS, MSAA, idioma) fica no launcher.
+ * Menu do jogo (Voltar, Select + Start ou os botoes na tela). 0.8: um painel a esquerda, com as abas numa coluna
+ * (Jogo, Video, Som, Controles, Depuracao) e o jogo visivel ao lado (tocar fora continua). Cores do tema do launcher
+ * (Dragon Fury ou Material You, claro ou escuro), explicacoes atras do "?". So as opcoes que mudam ao vivo; resolucao,
+ * renderizador, MSAA e idioma ficam no launcher. Comando: LB/RB abas, setas linhas e valores, A confirma, B volta.
  */
 @Composable
 fun InGameOverlay(screen: InGameScreen, prefs: LauncherPrefs, actions: InGameActions, nav: MenuNav) {
@@ -146,14 +151,21 @@ fun InGameOverlay(screen: InGameScreen, prefs: LauncherPrefs, actions: InGameAct
             overGame = true,
             initialKind = actions.currentLayoutKind(),
         ) { actions.closeEditor() }
-        InGameScreen.MENU, InGameScreen.PORT -> Box(
-            Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.72f))
-                .windowInsetsPadding(WindowInsets.safeDrawing),
-            contentAlignment = Alignment.Center,
-        ) {
-            GameMenuPanel(prefs, actions, nav)
+        InGameScreen.MENU -> Box(Modifier.fillMaxSize()) {
+            // O resto da tela: o jogo um pouco escurecido; um toque continua.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.35f))
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                    ) { actions.resume() },
+            )
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+                val w = minOf(440.dp, maxWidth * 0.62f).coerceAtLeast(minOf(maxWidth, 320.dp))
+                GameMenuPanel(prefs, actions, nav, Modifier.width(w).fillMaxHeight())
+            }
         }
     }
 }
@@ -161,14 +173,13 @@ fun InGameOverlay(screen: InGameScreen, prefs: LauncherPrefs, actions: InGameAct
 private enum class MenuTab(val title: Int, val icon: ImageVector) {
     GAME(R.string.ingame_tab_game, Icons.Filled.SportsEsports),
     VIDEO(R.string.ingame_tab_video, Icons.Filled.Tv),
-    EFFECTS(R.string.ingame_tab_effects, Icons.Filled.AutoAwesome),
     AUDIO(R.string.ingame_tab_audio, Icons.Filled.VolumeUp),
     CONTROLS(R.string.ingame_tab_controls, Icons.Filled.Gamepad),
     DEBUG(R.string.ingame_tab_debug, Icons.Filled.BugReport),
 }
 
 @Composable
-private fun GameMenuPanel(prefs: LauncherPrefs, actions: InGameActions, nav: MenuNav) {
+private fun GameMenuPanel(prefs: LauncherPrefs, actions: InGameActions, nav: MenuNav, modifier: Modifier) {
     val context = LocalContext.current
     var c by remember { mutableStateOf(GameConfig.load()) }
     fun set(next: GameConfig, cvars: Map<String, String>) {
@@ -177,13 +188,14 @@ private fun GameMenuPanel(prefs: LauncherPrefs, actions: InGameActions, nav: Men
         AppLog.i(R.string.log_menu, cvars.entries.joinToString { "${it.key}=${it.value}" })
     }
     fun pct(x: Float) = "${(x * 100).roundToInt()}%"
-
     var touchMode by remember { mutableStateOf(prefs.touchMode) }
     var directional by remember { mutableStateOf(prefs.directional) }
+    var rightStick by remember { mutableStateOf(prefs.rightStick) }
     var style by remember { mutableStateOf(prefs.controlStyle) }
     var badge by remember { mutableStateOf(prefs.buttonBadge) }
     var opacity by remember { mutableFloatStateOf(prefs.touchOpacity) }
-    var haptics by remember { mutableStateOf(prefs.touchHaptics) }
+    var tpPreset by remember { mutableStateOf(prefs.touchTuning.preset) }
+    var zones by remember { mutableStateOf(prefs.touchTuning.showZones) }
     var confirmExit by remember { mutableStateOf(false) }
     var selfTestRefused by remember { mutableStateOf(false) }
     var logStatus by remember { mutableStateOf<String?>(null) }
@@ -193,7 +205,6 @@ private fun GameMenuPanel(prefs: LauncherPrefs, actions: InGameActions, nav: Men
     nav.tabCount = tabs.size
     val tab = tabs[nav.tab.intValue.coerceIn(0, tabs.size - 1)]
     val off = stringResource(R.string.off)
-    val on = stringResource(R.string.on)
 
     // ------------------------------------------------------------ linhas de cada aba
     val items: List<MItem> = when (tab) {
@@ -202,31 +213,65 @@ private fun GameMenuPanel(prefs: LauncherPrefs, actions: InGameActions, nav: Men
             MItem.Action(stringResource(R.string.ingame_edit_touch)) { actions.openEditor() },
             MItem.Action(
                 stringResource(if (confirmExit) R.string.ingame_exit_confirm else R.string.ingame_exit),
+                hint = stringResource(R.string.ingame_restart_note),
             ) { if (confirmExit) actions.exitToLauncher() else confirmExit = true },
-            MItem.Note(stringResource(R.string.ingame_restart_note)),
         )
         MenuTab.VIDEO -> buildList {
-            // Renderizador (30/10): a escolha vale no proximo arranque (Auto = Renut; o Xenia so por escolha).
-            val renderers = GameConfig.RENDERERS
+            // FPS como no launcher: 30, 60 e, so em telas de 110 Hz ou mais, 120 interpolado. Ao vivo: o present le
+            // dbz3_frame_interpolation a cada frame e a tela muda de taxa aqui.
+            val has120 = remember { com.dfdx047.dragonfury.data.DisplayRates.maxRefreshHz(context) >=
+                com.dfdx047.dragonfury.data.DisplayRates.MIN_120_HZ }
+            val fpsValues = if (has120) listOf(30, 60, 120) else listOf(30, 60)
+            val fps = when {
+                c.frameInterp && has120 -> 120
+                c.frameCap == 30 -> 30
+                else -> 60
+            }
             add(
                 MItem.Choice(
-                    stringResource(R.string.menu_renderer),
-                    listOf(stringResource(R.string.perf_renderer_auto), "Renut", "Xenia"),
-                    renderers.indexOf(c.renderer).coerceAtLeast(0),
+                    stringResource(R.string.perf_fps_title),
+                    fpsValues.map { if (it == 120) "120" else "$it" },
+                    fpsValues.indexOf(fps).let { if (it < 0) 1 else it },
+                    hint = stringResource(R.string.perf_fps_sub),
                 ) {
-                    val v = renderers[it]
-                    set(c.copy(renderer = v), mapOf(
-                        "swordman_renderer_choice" to v,
-                        "swordman_renderer" to if (v == "xenos") "xenos" else "renut",
+                    val v = fpsValues[it]
+                    val next = c.copy(frameCap = if (v == 30) 30 else 60, frameInterp = v == 120)
+                    set(next, mapOf(
+                        "dbz3_frame_cap" to (if (v == 30) 30 else 60).toString(),
+                        "dbz3_frameskip" to (if (v == 30) 1 else 0).toString(),
+                        "dbz3_frame_interpolation" to (v == 120).toString(),
                     ))
+                    (context as? GameActivity)?.requestDisplayRate(next.outputHz)
                 },
             )
+            add(MItem.Toggle(stringResource(R.string.settings_show_fps), c.showFps) {
+                set(c.copy(showFps = it), mapOf("dbz3_show_fps" to it.toString()))
+            })
+            // Ao vivo: present_letterbox, swordman_aspect e dbz3_widescreen sao lidos a cada quadro.
+            add(
+                MItem.Choice(
+                    stringResource(R.string.settings_aspect),
+                    listOf(stringResource(R.string.aspect_original), stringResource(R.string.aspect_stretch)),
+                    if (c.letterbox) 0 else 1,
+                    hint = stringResource(R.string.perf_aspect_sub),
+                ) {
+                    val n = c.copy(letterbox = it == 0)
+                    set(n, n.aspectToml())
+                },
+            )
+            if (c.wideAvailable) {
+                add(MItem.Toggle(stringResource(R.string.perf_ultrawide), c.widescreen, hint = stringResource(R.string.perf_ultrawide_sub)) {
+                    val n = c.copy(widescreen = it)
+                    set(n, n.aspectToml())
+                })
+            }
             val effects = listOf("bilinear", "cas", "fsr")
             add(
                 MItem.Choice(
                     stringResource(R.string.settings_filter),
-                    listOf("Bilinear", "AMD CAS", "AMD FSR 1"),
+                    listOf("Bilinear", "CAS", "FSR 1"),
                     effects.indexOf(c.presentEffect).coerceAtLeast(0),
+                    hint = stringResource(R.string.settings_filter_sub),
                 ) { set(c.copy(presentEffect = effects[it]), mapOf("dbz3_present_effect" to effects[it])) },
             )
             if (c.presentEffect == "fsr") {
@@ -247,78 +292,36 @@ private fun GameMenuPanel(prefs: LauncherPrefs, actions: InGameActions, nav: Men
                     },
                 )
             }
-            val aa = listOf("none", "fxaa", "fxaa_extreme")
-            add(
-                MItem.Choice(stringResource(R.string.settings_aa), listOf(off, "FXAA", "FXAA+"), aa.indexOf(c.fxaa).coerceAtLeast(0)) {
-                    set(c.copy(fxaa = aa[it]), mapOf("dbz3_fxaa" to aa[it]))
-                },
-            )
-            add(
-                MItem.Choice(
-                    stringResource(R.string.settings_aspect_mode),
-                    listOf(stringResource(R.string.aspect_original), stringResource(R.string.aspect_stretch)) +
-                        (if (c.wideAvailable) listOf(stringResource(R.string.aspect_wide)) else emptyList()),
-                    c.imageMode,
-                ) {
-                    // Ao vivo: present_letterbox, swordman_aspect e dbz3_widescreen sao lidos a cada quadro.
-                    val n = c.withImageMode(it)
-                    set(n, mapOf("present_letterbox" to n.letterbox.toString(), "swordman_aspect" to if (n.letterbox) "original" else "stretch",
-                        "dbz3_widescreen" to n.wideOn.toString()))
-                },
-            )
-            // FPS como no launcher (PerformanceScreen): 30, 60 e, so em telas de 110 Hz ou mais, 120 interpolado. Ao
-            // vivo: o present le dbz3_frame_interpolation a cada frame e a tela muda de taxa aqui.
-            val has120 = remember { com.dfdx047.dragonfury.data.DisplayRates.maxRefreshHz(context) >=
-                com.dfdx047.dragonfury.data.DisplayRates.MIN_120_HZ }
-            val fpsValues = if (has120) listOf(30, 60, 120) else listOf(30, 60)
-            val fps = when {
-                c.frameInterp && has120 -> 120
-                c.frameCap == 30 -> 30
-                else -> 60
+            if (!c.useRenut) {
+                val aa = listOf("none", "fxaa", "fxaa_extreme")
+                add(
+                    MItem.Choice(stringResource(R.string.settings_aa), listOf(off, "FXAA", "FXAA+"), aa.indexOf(c.fxaa).coerceAtLeast(0)) {
+                        set(c.copy(fxaa = aa[it]), mapOf("dbz3_fxaa" to aa[it]))
+                    },
+                )
             }
-            add(
-                MItem.Choice(
-                    stringResource(R.string.perf_fps_title),
-                    fpsValues.map { if (it == 120) stringResource(R.string.perf_fps_120_interp) else "$it FPS" },
-                    fpsValues.indexOf(fps).let { if (it < 0) 1 else it },
-                ) {
-                    val v = fpsValues[it]
-                    val next = c.copy(frameCap = if (v == 30) 30 else 60, frameInterp = v == 120)
-                    set(next, mapOf(
-                        "dbz3_frame_cap" to (if (v == 30) 30 else 60).toString(),
-                        "dbz3_frameskip" to (if (v == 30) 1 else 0).toString(),
-                        "dbz3_frame_interpolation" to (v == 120).toString(),
-                    ))
-                    (context as? GameActivity)?.requestDisplayRate(next.outputHz)
-                },
-            )
-            add(
-                MItem.Slider(stringResource(R.string.settings_rim_light), c.rimLight.toFloat(), 0f..1f, 0.05f, ::pct) {
-                    set(c.copy(rimLight = it.toDouble()), mapOf("dbz3_hd_rim_light" to TomlNum.d(it.toDouble())))
-                },
-            )
-            add(MItem.Toggle(stringResource(R.string.settings_dither), c.dither) {
-                set(c.copy(dither = it), mapOf("dbz3_present_dither" to it.toString()))
-            })
-            add(MItem.Toggle(stringResource(R.string.textures_enabled), c.texturePacksOn) {
-                set(c.copy(texturePacksOn = it), mapOf("dbz3_texture_packs_on" to it.toString()))
-            })
-            add(MItem.Toggle(stringResource(R.string.settings_show_fps), c.showFps) {
-                set(c.copy(showFps = it), mapOf("dbz3_show_fps" to it.toString()))
-            })
-        }
-        MenuTab.EFFECTS -> listOf(
-            MItem.Toggle(stringResource(R.string.fx_bloom), c.fxBloom, enabled = c.rtDirect || c.useRenut) {
+            // Efeitos do jogo (antes uma aba so para eles).
+            val fxOn = c.rtDirect || c.useRenut
+            add(MItem.Toggle(stringResource(R.string.fx_bloom), c.fxBloom, enabled = fxOn, hint = stringResource(R.string.fx_bloom_sub)) {
                 set(c.copy(fxBloom = it), mapOf("dbz3_fx_bloom" to it.toString()))
-            },
-            MItem.Toggle(stringResource(R.string.fx_dof), c.fxDof, enabled = c.rtDirect || c.useRenut) {
+            })
+            add(MItem.Toggle(stringResource(R.string.fx_dof), c.fxDof, enabled = fxOn, hint = stringResource(R.string.fx_dof_sub)) {
                 set(c.copy(fxDof = it), mapOf("dbz3_fx_dof" to it.toString()))
-            },
-            MItem.Toggle(stringResource(R.string.fx_fxaa), c.fxFxaa, enabled = c.rtDirect || c.useRenut) {
+            })
+            add(MItem.Toggle(stringResource(R.string.fx_fxaa), c.fxFxaa, enabled = fxOn, hint = stringResource(R.string.fx_fxaa_sub)) {
                 set(c.copy(fxFxaa = it), mapOf("dbz3_fx_fxaa" to it.toString()))
-            },
-            MItem.Note(stringResource(if (c.rtDirect || c.useRenut) R.string.ingame_effects_note else R.string.fx_needs_rt_direct)),
-        )
+            })
+            if (com.dfdx047.dragonfury.data.AppPaths.game == com.dfdx047.dragonfury.data.Game.B3) {
+                add(
+                    MItem.Slider(
+                        stringResource(R.string.settings_rim_light), c.rimLight.toFloat(), 0f..1f, 0.05f, ::pct,
+                        hint = stringResource(R.string.settings_rim_light_sub),
+                    ) {
+                        set(c.copy(rimLight = it.toDouble()), mapOf("dbz3_hd_rim_light" to TomlNum.d(it.toDouble())))
+                    },
+                )
+            }
+        }
         MenuTab.AUDIO -> listOf(
             MItem.Slider(stringResource(R.string.settings_volume), c.masterVolume.toFloat(), 0f..1f, 0.05f, ::pct) {
                 set(c.copy(masterVolume = it.toDouble()), mapOf("dbz3_master_volume" to TomlNum.d(it.toDouble())))
@@ -328,36 +331,60 @@ private fun GameMenuPanel(prefs: LauncherPrefs, actions: InGameActions, nav: Men
             },
         )
         MenuTab.CONTROLS -> buildList {
-            add(MItem.Toggle(stringResource(R.string.settings_rumble), c.rumble) {
-                set(c.copy(rumble = it), mapOf("dbz3_rumble" to it.toString()))
-            })
             val modes = listOf(TouchMode.AUTO, TouchMode.ON, TouchMode.OFF)
             add(
                 MItem.Choice(
                     stringResource(R.string.ingame_touch_mode),
                     listOf(stringResource(R.string.touch_mode_auto), stringResource(R.string.touch_mode_on), stringResource(R.string.touch_mode_off)),
                     modes.indexOf(touchMode).coerceAtLeast(0),
+                    hint = stringResource(R.string.settings_touch_mode_sub),
                 ) {
                     touchMode = modes[it]
                     prefs.touchMode = modes[it]
                     actions.applyAppearance()
                 },
             )
-            val dirs = listOf(Directional.DPAD, Directional.STICK)
+            // Toque Pro (0.8): o modo pronto; o Personalizado so se ajusta no launcher (aba Controles).
+            val presets = com.dfdx047.dragonfury.data.TouchPreset.entries
+            add(
+                MItem.Choice(
+                    stringResource(R.string.tp_title),
+                    listOf(stringResource(R.string.tp_casual), stringResource(R.string.tp_competitive), stringResource(R.string.tp_custom_short)),
+                    presets.indexOf(tpPreset).coerceAtLeast(0),
+                    hint = stringResource(R.string.tp_mode_sub),
+                ) {
+                    tpPreset = presets[it]
+                    prefs.touchTuning = com.dfdx047.dragonfury.data.TouchTuning.preset(presets[it], prefs.customTouchTuning)
+                        .copy(showZones = zones)
+                    actions.applyAppearance()
+                },
+            )
+            add(MItem.Toggle(stringResource(R.string.tp_zones), zones, hint = stringResource(R.string.tp_zones_sub)) {
+                zones = it
+                prefs.touchTuning = prefs.touchTuning.copy(showZones = it)
+                actions.applyAppearance()
+            })
+            val dirs = listOf(Directional.DPAD, Directional.STICK, Directional.BOTH)
             add(
                 MItem.Choice(
                     stringResource(R.string.ingame_directional),
-                    listOf(stringResource(R.string.directional_dpad), stringResource(R.string.directional_stick)),
+                    listOf("D-pad", stringResource(R.string.directional_stick), stringResource(R.string.directional_both)),
                     dirs.indexOf(directional).coerceAtLeast(0),
+                    hint = stringResource(R.string.settings_directional_sub),
                 ) {
                     directional = dirs[it]
                     prefs.directional = dirs[it]
                     actions.applyAppearance()
                 },
             )
+            add(MItem.Toggle(stringResource(R.string.settings_right_stick), rightStick, hint = stringResource(R.string.settings_right_stick_sub)) {
+                rightStick = it
+                prefs.rightStick = it
+                actions.applyAppearance()
+            })
             val styles = listOf(ControlStyle.DRAGON, ControlStyle.XBOX, ControlStyle.PLAYSTATION)
             add(
-                MItem.Choice(stringResource(R.string.settings_touch_style), listOf("Dragon Fury", "Xbox", "PlayStation"), styles.indexOf(style).coerceAtLeast(0)) {
+                MItem.Choice(stringResource(R.string.settings_touch_style), listOf("Dragon", "Xbox", "PS"), styles.indexOf(style).coerceAtLeast(0)) {
                     style = styles[it]
                     prefs.controlStyle = styles[it]
                     actions.applyAppearance()
@@ -368,7 +395,7 @@ private fun GameMenuPanel(prefs: LauncherPrefs, actions: InGameActions, nav: Men
                 add(
                     MItem.Choice(
                         stringResource(R.string.ingame_badge),
-                        listOf("Xbox", "PlayStation", stringResource(R.string.badge_none)),
+                        listOf("Xbox", "PS", stringResource(R.string.badge_none)),
                         badges.indexOf(badge).coerceAtLeast(0),
                     ) {
                         badge = badges[it]
@@ -384,30 +411,15 @@ private fun GameMenuPanel(prefs: LauncherPrefs, actions: InGameActions, nav: Men
                     actions.applyAppearance()
                 },
             )
-            add(MItem.Toggle(stringResource(R.string.settings_touch_haptics), haptics) {
-                haptics = it
-                prefs.touchHaptics = it
-                actions.applyAppearance()
+            add(MItem.Toggle(stringResource(R.string.settings_rumble), c.rumble) {
+                set(c.copy(rumble = it), mapOf("dbz3_rumble" to it.toString()))
             })
             add(MItem.Action(stringResource(R.string.ingame_edit_touch)) { actions.openEditor() })
         }
         MenuTab.DEBUG -> buildList {
-            add(MItem.Toggle(stringResource(R.string.settings_show_fps), c.showFps) {
-                set(c.copy(showFps = it), mapOf("dbz3_show_fps" to it.toString()))
-            })
-            // Captura de frames para o renderizador nativo: o jogo continua ao fechar o menu
-            // e os 2 frames seguintes ficam em logs/capture (entram no "Salvar log").
-            add(MItem.Action(stringResource(R.string.ingame_capture)) { actions.captureFrames(); actions.resume() })
-            // Autoteste do render: congela a cena (luta, mapa...), troca cada otimizacao e compara a imagem.
-            add(
-                MItem.Action(
-                    stringResource(R.string.ingame_selftest),
-                    detail = stringResource(R.string.ingame_selftest_only_fight),
-                ) { selfTestRefused = !actions.startSelfTest() },
-            )
             val saving = stringResource(R.string.ingame_saving)
             add(
-                MItem.Action(stringResource(R.string.error_save_log), detail = logStatus) {
+                MItem.Action(stringResource(R.string.error_save_log), detail = logStatus, hint = stringResource(R.string.error_hint)) {
                     logStatus = saving
                     scope.launch {
                         logStatus = try {
@@ -419,6 +431,17 @@ private fun GameMenuPanel(prefs: LauncherPrefs, actions: InGameActions, nav: Men
                     }
                 },
             )
+            // Captura de frames (.dfc) e autoteste do render (dbz3_freeze_frame) sao exclusivos do modo emulado (Xenia).
+            if (!c.useRenut) {
+                add(MItem.Action(stringResource(R.string.ingame_capture)) { actions.captureFrames(); actions.resume() })
+                add(
+                    MItem.Action(
+                        stringResource(R.string.ingame_selftest),
+                        detail = if (selfTestRefused) stringResource(R.string.ingame_selftest_refused) else null,
+                        hint = stringResource(R.string.ingame_selftest_only_fight),
+                    ) { selfTestRefused = !actions.startSelfTest() },
+                )
+            }
         }
     }
     SideEffect {
@@ -435,164 +458,178 @@ private fun GameMenuPanel(prefs: LauncherPrefs, actions: InGameActions, nav: Men
     // A confirmacao de saida so vale na aba Jogo.
     LaunchedEffect(tab) { if (tab != MenuTab.GAME) confirmExit = false }
 
-    val shape = RoundedCornerShape(16.dp)
-    Column(
-        Modifier
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .widthIn(max = 820.dp)
-            .fillMaxWidth()
-            .fillMaxHeight()
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainer, shape)
-            .border(1.dp, DfColors.Orange.copy(alpha = 0.35f), shape),
-    ) {
-        // -------------------------------------------------------------- cabecalho
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .background(Brush.horizontalGradient(listOf(DfColors.Orange.copy(alpha = 0.22f), Color.Transparent)))
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("DRAGON FURY", style = LogoStyle, color = DfColors.Gold)
-            Spacer(Modifier.width(12.dp))
-            Text(
-                stringResource(R.string.ingame_title),
-                style = MaterialTheme.typography.titleMedium,
-                color = Color.White,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Button(
-                onClick = { actions.resume() },
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = DfColors.Orange, contentColor = Color(0xFF2B1000)),
-            ) { Text(stringResource(R.string.ingame_resume), fontWeight = FontWeight.Bold, maxLines = 1) }
-        }
-
-        // ------------------------------------------------------------------ abas
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ShoulderHint("LB") { nav.switchTab(-1) }
-            Row(
-                Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                tabs.forEachIndexed { i, t ->
-                    val sel = t == tab
-                    Column(
-                        Modifier
-                            .padding(horizontal = 3.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                if (sel) Brush.horizontalGradient(listOf(DfColors.Gold, DfColors.Orange))
-                                else Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.05f), Color.White.copy(alpha = 0.05f))),
-                            )
-                            .clickable { nav.selectTab(i) }
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Icon(t.icon, null, tint = if (sel) Color(0xFF2B1000) else Color.White.copy(alpha = 0.8f), modifier = Modifier.size(22.dp))
-                        Text(
-                            stringResource(t.title),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                            color = if (sel) Color(0xFF2B1000) else Color.White.copy(alpha = 0.85f),
-                            maxLines = 1,
-                        )
+    val cs = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(topEnd = 18.dp, bottomEnd = 18.dp)
+    // Entra deslizando da esquerda.
+    val slideIn = remember { androidx.compose.animation.core.Animatable(-1f) }
+    LaunchedEffect(Unit) { slideIn.animateTo(0f, androidx.compose.animation.core.tween(170)) }
+    val pad = nav.padActive.value
+    Row(
+        modifier
+            .graphicsLayer { translationX = slideIn.value * size.width }
+            // Um toque em qualquer ponto do painel tira a borda do comando (a selecao fica para quem usa setas).
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        if (ev.type == androidx.compose.ui.input.pointer.PointerEventType.Press) nav.padActive.value = false
                     }
                 }
             }
-            ShoulderHint("RB") { nav.switchTab(1) }
-        }
-
-        // ---------------------------------------------------------------- linhas
-        val list = rememberLazyListState()
-        val sel = nav.row.intValue
-        LaunchedEffect(tab, sel) {
-            val visible = list.layoutInfo.visibleItemsInfo
-            val first = visible.firstOrNull()?.index ?: 0
-            val last = visible.lastOrNull()?.index ?: 0
-            if (visible.isEmpty() || sel <= first || sel >= last) list.animateScrollToItem((sel - 1).coerceAtLeast(0))
-        }
-        LazyColumn(
-            state = list,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            .clip(shape)
+            .background(cs.surface, shape)
+            .border(1.dp, cs.outline.copy(alpha = 0.25f), shape)
+            // Toques no vazio do painel ficam nele (sem isto atravessavam ate ao fundo, que continua o jogo).
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+            ) {}
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(androidx.compose.foundation.layout.WindowInsetsSides.Start + androidx.compose.foundation.layout.WindowInsetsSides.Vertical)),
+    ) {
+        // -------------------------------------------------------- abas (coluna)
+        Column(
+            Modifier
+                .fillMaxHeight()
+                .width(76.dp)
+                .background(cs.surfaceContainer)
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            itemsIndexed(items) { i, item ->
-                MenuRow(item, selected = i == sel) { nav.row.intValue = i }
+            if (pad) ShoulderHint("LB") { nav.switchTab(-1) }  // so com o comando em uso, como as dicas de baixo
+            tabs.forEachIndexed { i, t ->
+                val sel = t == tab
+                Column(
+                    Modifier
+                        .width(70.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { nav.selectTab(i) }
+                        .padding(vertical = 5.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        Modifier
+                            .size(width = 48.dp, height = 28.dp)
+                            .background(if (sel) cs.primary else Color.Transparent, RoundedCornerShape(50)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(t.icon, null, tint = if (sel) cs.onPrimary else cs.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                    }
+                    Text(
+                        stringResource(t.title),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                        color = if (sel) cs.primary else cs.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
             }
-            item { Spacer(Modifier.height(8.dp)) }
+            if (pad) ShoulderHint("RB") { nav.switchTab(1) }  // so com o comando em uso, como as dicas de baixo
         }
 
-        // ---------------------------------------------------------------- rodape
-        Text(
-            stringResource(R.string.ingame_nav_hint),
-            style = MaterialTheme.typography.labelMedium,
-            color = Color.White.copy(alpha = 0.6f),
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color.Black.copy(alpha = 0.25f))
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            // ---------------------------------------------------------- cabecalho
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(tab.title).uppercase(),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.primary,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.weight(1f))
+                androidx.compose.material3.IconButton(onClick = { actions.resume() }) {
+                    Icon(Icons.Filled.Close, stringResource(R.string.ingame_resume), tint = cs.onSurfaceVariant)
+                }
+            }
+
+            // ------------------------------------------------------------- linhas
+            val list = rememberLazyListState()
+            val sel = nav.row.intValue
+            LaunchedEffect(tab, sel) {
+                val visible = list.layoutInfo.visibleItemsInfo
+                val first = visible.firstOrNull()?.index ?: 0
+                val last = visible.lastOrNull()?.index ?: 0
+                if (visible.isEmpty() || sel <= first || sel >= last) list.animateScrollToItem((sel - 1).coerceAtLeast(0))
+            }
+            LazyColumn(
+                state = list,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                itemsIndexed(items) { i, item ->
+                    MenuRow(item, selected = pad && i == sel) { nav.row.intValue = i }
+                }
+                item { Spacer(Modifier.height(10.dp)) }
+            }
+            // Com o comando: os botoes do menu numa linha discreta em baixo.
+            if (pad) {
+                Text(
+                    stringResource(R.string.ingame_nav_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cs.onSurfaceVariant,
+                    maxLines = 2,
+                    modifier = Modifier.fillMaxWidth().background(cs.surfaceContainer).padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+        }
     }
 }
 
 @Composable
 private fun ShoulderHint(text: String, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
     Box(
         Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+            .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .border(1.dp, cs.outline.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 2.dp),
     ) {
-        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.8f))
+        Text(text, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = cs.onSurfaceVariant)
     }
 }
 
-/** Uma linha: titulo a esquerda e o controle a direita. A selecionada fica realcada. */
+/**
+ * Uma linha, nas cores do tema. Interruptores e acoes numa linha so; escolhas e sliders com o titulo em cima e o
+ * controle por baixo, para caberem no painel estreito. A selecionada (comando) ganha a borda da cor de destaque.
+ */
 @Composable
 private fun MenuRow(item: MItem, selected: Boolean, onSelect: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
     if (item is MItem.Note) {
-        Text(
-            item.label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = Color.White.copy(alpha = 0.6f),
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-        )
+        Text(item.label, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp))
         return
     }
     val shape = RoundedCornerShape(12.dp)
-    val alpha = if (item.enabled) 1f else 0.45f
     val accentAction = item is MItem.Action && item.accent
-    Row(
+    var showHint by remember(item.label) { mutableStateOf(false) }
+    val textColor = if (accentAction) cs.onPrimary else cs.onSurface
+    Column(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
             .clip(shape)
             .background(
                 when {
-                    accentAction -> DfColors.Orange.copy(alpha = if (selected) 0.95f else 0.75f)
-                    selected -> DfColors.Orange.copy(alpha = 0.20f)
-                    else -> Color.White.copy(alpha = 0.04f)
+                    accentAction -> cs.primary
+                    selected -> cs.primary.copy(alpha = 0.12f)
+                    else -> cs.surfaceContainerHigh
                 },
                 shape,
             )
-            .then(if (selected) Modifier.border(2.dp, DfColors.Gold, shape) else Modifier)
+            .then(if (selected) Modifier.border(2.dp, if (accentAction) cs.onPrimary.copy(alpha = 0.7f) else cs.primary, shape) else Modifier)
             .clickable {
                 onSelect()
                 when (item) {
@@ -601,101 +638,104 @@ private fun MenuRow(item: MItem, selected: Boolean, onSelect: () -> Unit) {
                     else -> Unit
                 }
             }
-            .padding(horizontal = 14.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(start = 12.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
     ) {
-        Column(Modifier.weight(1f).padding(end = 10.dp)) {
-            Text(
-                item.label,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = if (selected || accentAction) FontWeight.Bold else FontWeight.Medium,
-                color = (if (accentAction) Color(0xFF2B1000) else Color.White).copy(alpha = alpha),
-            )
-            val detail = (item as? MItem.Action)?.detail
-            if (detail != null) {
-                Text(detail, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.65f))
+        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    item.label,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = if (selected || accentAction) FontWeight.Bold else FontWeight.Medium,
+                    color = textColor.copy(alpha = if (item.enabled) 1f else 0.45f),
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (item.hint != null) {
+                    // "?" abre a explicacao aqui mesmo, por baixo (uma janela por cima do jogo tirava o foco ao SDL).
+                    androidx.compose.material3.IconButton(onClick = { onSelect(); showHint = !showHint }, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            androidx.compose.material.icons.Icons.AutoMirrored.Outlined.HelpOutline,
+                            stringResource(R.string.hint_open),
+                            tint = if (showHint) cs.primary else (if (accentAction) cs.onPrimary else cs.onSurfaceVariant).copy(alpha = 0.75f),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+            when (item) {
+                is MItem.Toggle -> Switch(checked = item.value, onCheckedChange = { onSelect(); item.set(it) }, enabled = item.enabled)
+                is MItem.Slider -> Text(item.format(item.value), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = cs.primary)
+                is MItem.Action -> if (!accentAction) Icon(Icons.Filled.ChevronRight, null, tint = cs.onSurfaceVariant)
+                else -> Unit
             }
         }
-        when (item) {
-            is MItem.Toggle -> Switch(
-                checked = item.value,
-                onCheckedChange = { onSelect(); item.set(it) },
-                enabled = item.enabled,
+        if (showHint && item.hint != null) {
+            Text(
+                item.hint!!,
+                style = MaterialTheme.typography.bodySmall,
+                color = textColor.copy(alpha = 0.75f),
+                modifier = Modifier.padding(end = 4.dp, bottom = 6.dp),
             )
+        }
+        (item as? MItem.Action)?.detail?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = textColor.copy(alpha = 0.7f), modifier = Modifier.padding(bottom = 4.dp))
+        }
+        when (item) {
             is MItem.Choice -> ChoiceControl(item, onSelect)
             is MItem.Slider -> SliderControl(item, onSelect)
-            is MItem.Action -> if (!accentAction) {
-                Icon(Icons.Filled.ChevronRight, null, tint = Color.White.copy(alpha = 0.6f * alpha))
-            }
-            is MItem.Note -> Unit
+            else -> Unit
         }
     }
 }
 
-/** Opcoes como pilulas: toca-se numa, ou muda-se com ← →. */
+/** Opcoes como os botoes segmentados do launcher: toca-se numa, ou muda-se com ← →. */
 @Composable
 private fun ChoiceControl(item: MItem.Choice, onSelect: () -> Unit) {
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .background(Color.Black.copy(alpha = 0.3f))
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
+    // Tres opcoes e uma comprida (Competitivo, Personalizado): letra menor para caber no painel.
+    val long = item.options.size >= 3 && item.options.any { it.length > 9 }
+    androidx.compose.material3.SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 6.dp)) {
         item.options.forEachIndexed { i, label ->
-            val on = i == item.index
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(if (on) DfColors.Orange else Color.Transparent)
-                    .clickable(enabled = item.enabled) {
-                        onSelect()
-                        if (!on) item.set(i)
-                    }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
+            SegmentedButton(
+                selected = i == item.index,
+                onClick = {
+                    onSelect()
+                    if (i != item.index) item.set(i)
+                },
+                shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(index = i, count = item.options.size),
+                enabled = item.enabled,
+                icon = {},
             ) {
                 Text(
                     label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
-                    color = if (on) Color(0xFF2B1000) else Color.White.copy(alpha = 0.85f),
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = if (long) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
                 )
             }
         }
     }
 }
 
-/** Slider (aplica ao soltar) com ‹ › para o comando e o valor ao lado. */
+/** Slider (aplica ao soltar); o valor fica no titulo. */
 @Composable
 private fun SliderControl(item: MItem.Slider, onSelect: () -> Unit) {
     var dragging by remember { mutableStateOf(false) }
     var local by remember { mutableFloatStateOf(item.value) }
     val shown = if (dragging) local else item.value
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Slider(
-            value = shown,
-            onValueChange = {
-                onSelect()
-                dragging = true
-                local = it
-            },
-            onValueChangeFinished = {
-                dragging = false
-                item.set(local)
-            },
-            valueRange = item.range,
-            enabled = item.enabled,
-            modifier = Modifier.width(200.dp),
-        )
-        Text(
-            item.format(shown),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = DfColors.Gold,
-            modifier = Modifier.width(56.dp).padding(start = 8.dp),
-        )
-    }
+    Slider(
+        value = shown,
+        onValueChange = {
+            onSelect()
+            dragging = true
+            local = it
+        },
+        onValueChangeFinished = {
+            dragging = false
+            item.set(local)
+        },
+        valueRange = item.range,
+        enabled = item.enabled,
+        modifier = Modifier.fillMaxWidth().padding(end = 4.dp),
+    )
 }
 
 /** Numeros para cvars (ponto decimal, sem notacao cientifica). */

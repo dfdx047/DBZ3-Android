@@ -117,7 +117,7 @@
     <string name="textures_subtitle">HD texture packs, same format as the PC version</string>
     <string name="textures_enabled">Use texture packs</string>
     <string name="textures_enabled_sub">Turn off to compare with the original textures.</string>
-    <string name="textures_install_zip">Install pack (.zip)</string>
+    <string name="textures_install_zip">Install .zip</string>
     <string name="textures_add_images">Add images</string>
     <string name="textures_validate">Check all packs</string>
     <string name="textures_rules_title">Accepted files</string>
@@ -157,7 +157,7 @@
     <string name="cheats_soon_text">These still need reverse engineering of the save (capsule mask, zeni, stages).</string>
     <string name="drivers_device">This device</string>
     <string name="drivers_adreno_hint">Adreno GPU: Turnip (Mesa) drivers are supported. On the Snapdragon 8 Elite Turnip removes the haze/green edges of the Qualcomm driver.</string>
-    <string name="drivers_not_adreno">Not an Adreno GPU: custom drivers do not apply, the system driver is used.</string>
+    <string name="drivers_not_adreno">Not an Adreno GPU: Turnip drivers do not apply here, the system driver is used.</string>
     <string name="drivers_active_title">Driver in use</string>
     <string name="drivers_use_system">Use system driver</string>
     <string name="drivers_import">Import .zip / .so</string>
@@ -191,7 +191,7 @@
     <string name="settings_show_fps">Show FPS counter</string>
     <string name="settings_image">Image</string>
     <string name="settings_filter">Upscaling filter</string>
-    <string name="settings_filter_sub">How the image is scaled to the screen.</string>
+    <string name="settings_filter_sub">How the picture is scaled to the screen. Bilinear is the lightest. AMD CAS sharpens. AMD FSR 1 upscales with sharper edges (heavier). FSR 3 and DLSS are not offered: on Vulkan FSR 3 has no motion data and DLSS is PC/NVIDIA only.</string>
     <string name="settings_fsr_mode">FSR \"more FPS\"</string>
     <string name="settings_fsr_mode_sub">Renders below the internal resolution and FSR scales it up.</string>
     <string name="settings_fsr_mode_no_effect">Only has an effect with internal resolution 2x or higher.</string>
@@ -214,7 +214,7 @@
     <string name="settings_aspect">Aspect ratio</string>
     <string name="settings_aspect_mode">Image</string>
     <string name="aspect_original">Original 16:9</string>
-    <string name="aspect_stretch">Stretch to fill</string>
+    <string name="aspect_stretch">Stretch</string>
     <string name="settings_widescreen_note">Widescreen (Renut): on screens wider than 16:9 the camera shows more to the sides and the HUD goes to the edges, nothing stretched. On a 16:9 screen it looks like Original.</string>
     <string name="settings_audio">Audio</string>
     <string name="settings_volume">Volume</string>
@@ -361,7 +361,7 @@
     <string name="tab_controls">Controls</string>
     <string name="perf_frameskip">30 FPS mode (frameskip)</string>
     <string name="perf_frameskip_sub">The game keeps running at normal speed, but only one of every two frames is drawn: about half the GPU work. Recommended for Mali GPUs.</string>
-    <string name="perf_resolution_sub">The game renders at this resolution: 720p × 1-3, or below 720p (540p, 360p) for weak GPUs. 1080p is not offered (it would need a 1.5x scale).</string>
+    <string name="perf_resolution_sub">The height the game is drawn at. Lower is lighter on the GPU, higher is sharper. Screen matches your display. 1080p is Renut only. 1440p and 2160p need much more GPU memory and heat the phone up.</string>
     <string name="perf_resolution_mem">2x and 3x need much more GPU memory. On Mali GPUs keep 1x.</string>
     <string name="perf_effects_title">Game effects</string>
     <string name="perf_effects_sub">Turning them off helps weak GPUs (such as Mali).</string>

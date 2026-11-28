@@ -7,10 +7,10 @@ Colar este ficheiro (ou apontar para ele) no início da próxima conversa.
   original novapowers0/dbz-budokai-3-hd-collection em `external/dbz3`), com o launcher Compose
   **Dragon Fury** (pacote `com.dfdx047.dragonfury`).
 - Repositório `dfdx047/DBZ3-Android`, branch `fase2-dragon-fury`. O utilizador compila em
-  `~/AndroidStudioProjects/DBZ3-Android` (CachyOS, shell fish).
+  `~/AndroidStudioProjects/DragonFury` (CachyOS, shell fish).
 - Comando de build (dar sempre o comando completo):
   ```
-  cd ~/AndroidStudioProjects/DBZ3-Android && git pull origin fase2-dragon-fury && bash tools/apply-sdk-patches.sh && ./gradlew assembleRelease
+  cd ~/AndroidStudioProjects/DragonFury && git pull origin fase2-dragon-fury && bash tools/apply-sdk-patches.sh && ./gradlew assembleRelease
   ```
 - Respostas em português; comandos git em inglês, curtos; comandos sempre completos.
 - Aparelhos de teste e logs: **Retroid Pocket 5** (SD865, Adreno 650, driver do sistema

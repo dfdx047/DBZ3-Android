@@ -2,7 +2,7 @@
 
 Registo do trabalho de 30/10/2026 em diante (branch `renut/budokai-hd`), com o Dragon Burst como modelo.
 Horas de Lisboa. Aparelhos: RP5 (Adreno 650, `192.168.1.89`), RG Cube (Mali-G57, `192.168.1.183`).
-Backups dos aparelhos antes de mexer: `out/device-backup-20261030/`.
+Backups dos aparelhos antes de mexer: `out/backups/device-backup-20261030/`.
 
 Nota: este repositório não tinha `CLAUDE.md` (o pedido mandava lê-lo).
 
@@ -28,7 +28,7 @@ repositório; o que for preciso do SDK único entra como patches novos (`0077+`)
   no B1 essas abas não aparecem.
 - Prova (RP5, Xenia, 30/10 02:12-02:25): abertura, título, New Game, "Save successful!", "Load Game" sem saves do B3
   ("No save data present"), modo história (cutscenes do Raditz) e a luta Goku vs Raditz, 56-60 fps (GPU 14-17 ms).
-  Fotos: `out/shots/b1*.png`, `st.png`, `sh.png`.
+  Fotos: `out/results/fotos/b1*.png`, `st.png`, `sh.png`.
 
 ## Item 2 — distribuição legal (30/10, ~1 h)
 
@@ -57,9 +57,9 @@ repositório; o que for preciso do SDK único entra como patches novos (`0077+`)
 
 ## Ferramentas de teste novas
 
-- Comando de teste por adb (`GameOverlay.testPad`, só adb/sistema: permissão DUMP): `out/tp.sh <aparelho> "start
-  w:60 a"` carrega botões no comando virtual em qualquer aparelho; `out/cv.sh <aparelho> "cvar=valor"` muda cvars ao
-  vivo (A/B de imagem). `out/nav_map_b3.sh` vai do launcher ao mapa do Dragon Universe sozinho.
+- Comando de teste por adb (`GameOverlay.testPad`, só adb/sistema: permissão DUMP): `out/scripts/tp.sh <aparelho> "start
+  w:60 a"` carrega botões no comando virtual em qualquer aparelho; `out/scripts/cv.sh <aparelho> "cvar=valor"` muda cvars ao
+  vivo (A/B de imagem). `out/scripts/nav_map_b3.sh` vai do launcher ao mapa do Dragon Universe sozinho.
 
 ## Item 3 — Renut nos dois jogos (em curso)
 
@@ -84,7 +84,7 @@ Base: o Renut do mgr-nx-deko (`ba1a837`) com os patches do Dragon Burst `patches
   - Céus laranja e água cinzenta: as cores dos vértices (D3DCOLOR) vinham com R e B trocados; a declaração que o
     Renut reconstrói dos vfetch ligados passa a levar o swizzle que o bind escreveu (BGRA).
 - Prova (RP5, Xenia | Renut, mesmas cenas): título do B1, ilha do Kame e luta Goku vs Raditz (B1), luta Goku vs
-  Goku Kaioken (B3): iguais. Fotos `out/shots/cmp_b1_*.png`, `cmp_b3_fight*.png`. Renut a 60 fps com GPU 1,3-7 ms
+  Goku Kaioken (B3): iguais. Fotos `out/results/fotos/cmp_b1_*.png`, `cmp_b3_fight*.png`. Renut a 60 fps com GPU 1,3-7 ms
   por frame (Xenia: 7-17 ms).
 - `0202` (30/10 05:15-05:50): céu do mapa do Dragon Universe em blocos pretos. O jogo resolve o depth, limpa e
   depois devolve-o desenhando a resolução como cor sobre o EDRAM do depth (sem depth ligado); no Renut cor e depth
@@ -110,7 +110,7 @@ Base: o Renut do mgr-nx-deko (`ba1a837`) com os patches do Dragon Burst `patches
   cpu na Mali). Prova: no RP5 o título do B1 com `cpu` sai igual ao do GS (a 1.ª foto com o GS em arrays saiu
   quadriculada: o GS por membro do `0201` fica); Cube a 60 fps no título e menus do B3, save/história/Kame/Raditz do
   B1 (60 fps, GPU 11 ms), luta do B3 a 40 fps (GPU 22 ms a 720p: para o item 10). Regressão no RP5: B1 (save,
-  abertura, Raditz), B3 (luta, mapa do Dragon Universe), FATAL=0. Fotos `out/shots/reg_0203.png`,
+  abertura, Raditz), B3 (luta, mapa do Dragon Universe), FATAL=0. Fotos `out/results/fotos/reg_0203.png`,
   `reg_cube_b1.png`, `g3c_2_s.png`, `g3r_map_s.png`. Diagnóstico: `swordman_renut_pipeline_log` (cada pipeline
   antes de compilar).
 - Efeitos pelas opções no Renut (`0204` + `app/src/main/cpp/renut/renut_effects.cpp`, 30/10 07:15-07:45): FXAA,
@@ -143,7 +143,7 @@ Base: o Renut do mgr-nx-deko (`ba1a837`) com os patches do Dragon Burst `patches
   voltam, 60 fps, FATAL=0, nos dois jogos (`bgr2_back_s.png`, `bgx2_back_s.png`, `bgc_back_s.png`, `cmp_bg_b1.png`).
 - M3 (30/10 08:20-09:55): a mesma cena com os dois renderizadores, RP5 no perfil Snapdragon 480+ (`device-profile.sh
   limit sd480p`), 720p, efeitos ligados, 40 s em cada; luta no Practice (o boneco não ataca, a luta não acaba:
-  `out/nav_practice_b3.sh`, `nav_practice_b1.sh`), campanha no mapa do Dragon Universe e na história do B1 (Raditz).
+  `out/scripts/nav_practice_b3.sh`, `nav_practice_b1.sh`), campanha no mapa do Dragon Universe e na história do B1 (Raditz).
 
   | Cena (RP5, 480+) | Renut fps / GPU ms | Xenia fps / gpu_ms |
   |---|---|---|
@@ -153,8 +153,8 @@ Base: o Renut do mgr-nx-deko (`ba1a837`) com os patches do Dragon Burst `patches
   | B1 história (Raditz, cena) | 60,00 / 10,8-11,2 | 48,8-50,2 / 19,2-19,7 |
 
   Cube (Mali-G57, Renut, efeitos desligados, opções do dono): luta B3 "Tela" 60,00 fps / GPU 8,7-9,1 ms; luta B1
-  720p esticada 60,00 / 12,2. Fotos Xenia|Renut: `out/shots/m3_b3_fight.png`, `m3_b3_camp.png`, `m3_b1_fight.png`,
-  `m3_b1_story.png`; números em `out/m3/*.txt`.
+  720p esticada 60,00 / 12,2. Fotos Xenia|Renut: `out/results/fotos/m3_b3_fight.png`, `m3_b3_camp.png`, `m3_b1_fight.png`,
+  `m3_b1_story.png`; números em `out/results/m3/*.txt`.
 - `0205` (30/10 09:20-09:50): defeito de imagem visto no M3: no Renut a pele do Raditz (B1, história) saía às manchas
   por triângulo, no Xenia lisa. O passe de sombra do B1 (mapa 1024x1024 24_8, só profundidade) usa o polygon offset do
   Xenos (PA_SU_SC_MODE_CNTL bits 11/12/13, valores do device em 0x2A50: 168 unidades, inclinação 2 no frame dump),
@@ -164,8 +164,8 @@ Base: o Renut do mgr-nx-deko (`ba1a837`) com os patches do Dragon Burst `patches
   `raditz_neck.png` (lisa), B3 Practice igual ao de antes (3% dos píxeis, a animação; GPU 14,3 ms igual),
   Cube B3/B1 a 60 fps (`m3_cube_b3_fight_Renut.png`, `m3_cube_b1_fight_Renut.png`).
 - Item 4, B3 campanha e B1 história Renut × Xenia (30/10 10:00-11:50, RP5 480+): gravação em vídeo dos dois
-  (`out/rec_b1.sh`: abertura e história do B1, 120-160 s; `out/rec_b3du.sh`: Dragon Universe nova história com o Goku,
-  cutscene, cartões de habilidade e entrada no mapa, 90 s) e `out/vpair.py` (2 fps; cada frame do Renut com o do
+  (`out/scripts/rec_b1.sh`: abertura e história do B1, 120-160 s; `out/scripts/rec_b3du.sh`: Dragon Universe nova história com o Goku,
+  cutscene, cartões de habilidade e entrada no mapa, 90 s) e `out/scripts/vpair.py` (2 fps; cada frame do Renut com o do
   Xenia mais parecido; os mais diferentes numa montagem). Diferenças achadas: só a pele do Raditz (corrigida no
   `0205`); o resto é desfasamento das animações (o Renut corre ~1 s à frente: o logótipo com raios, o cartão a
   crescer). Fotos: luta e mapa iguais (`m3_b3_both.png`), `vp_b1intro.png`, `vp_mid.png`, `vp_logo.png`,
@@ -219,7 +219,7 @@ Base: o Renut do mgr-nx-deko (`ba1a837`) com os patches do Dragon Burst `patches
   | Turnip R6 | B1 | Xenia | 28,2 / 18,7 | 0 | 6 (recuperados) |
 
   As normais verde-oliva do Xenia no Turnip A650 não apareceram nestas corridas (fotos `drv_r6.png`); o bisect com os
-  builds do Zandatsu fica por fazer. Logs: `out/drv/*.txt`.
+  builds do Zandatsu fica por fazer. Logs: `out/results/drv/*.txt`.
 - Item 7, widescreen: a HD Collection já desenha em 16:9 (Original 16:9 / Esticar existem). Para lá de 16:9: no B1 o
   aspeto da projeção é a constante 0x82024B2C (16/9; com 2,37 o logótipo 3D fica mais estreito, `wide_b1_aspect_test.png`).
   Falta alargar os alvos do Renut e o HUD como o `renut/0022` do MGR faz; nos dois aparelhos de teste (16:9 e 1:1) não
@@ -241,7 +241,7 @@ Base: o Renut do mgr-nx-deko (`ba1a837`) com os patches do Dragon Burst `patches
 ## Segunda volta (30/10, 19:40-22:30 Lisboa): Odin 3, port de PC, widescreen, 120
 
 O Odin 3 voltou por USB e passou para o adb por Wi-Fi (`adb tcpip 5555`, 192.168.1.134; tela de 120 Hz). Tinha a
-0.6.13 e só o B3: backup em `out/device-backup-20261030/192.168.1.134/`, APK novo por cima e a pasta DBZ1 copiada
+0.6.13 e só o B3: backup em `out/backups/device-backup-20261030/192.168.1.134/`, APK novo por cima e a pasta DBZ1 copiada
 do RP5. Testes curtos a pedido do dono (ver que funciona e seguir; a abertura saltada com Start).
 
 - Item 6, 120 FPS no Odin 3: interpolado no B3 a 1440p `game_fps=60.00 presented_fps=120.00 (1202 shown, 601 of them
@@ -287,8 +287,8 @@ do RP5. Testes curtos a pedido do dono (ver que funciona e seguir; a abertura sa
 
 ## Terceira volta (30/10 22:20 - 31/10 00:50 Lisboa, só o RP5): drivers e widescreen no B1
 
-- Drivers no RP5 (o resto do item 5). Testes curtos com `out/drvq.sh` (driver, jogo, renderizador, `TU_DEBUG` pelo
-  `cvars.txt`) e `out/boot.sh` (só o arranque, ou até ao menu com `MENU=1`). Cuidado nas medições: cada queda sobe o
+- Drivers no RP5 (o resto do item 5). Testes curtos com `out/scripts/drvq.sh` (driver, jogo, renderizador, `TU_DEBUG` pelo
+  `cvars.txt`) e `out/scripts/boot.sh` (só o arranque, ou até ao menu com `MENU=1`). Cuidado nas medições: cada queda sobe o
   modo automático do Turnip (até ao 3: sincronização total e profundidade em float) e as corridas seguintes ficam mais
   lentas; voltar ao modo 0 na aba Drivers antes de medir.
   - Normais verde-oliva do Xenia: não aparecem em nenhum Turnip (R6, MrPurple T19, R8, Rutabaga v3.2; B3 e B1, fotos
