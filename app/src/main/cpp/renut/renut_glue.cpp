@@ -252,10 +252,18 @@ bool SwordManRenutDeviceSupported(std::string* why) {
   VkInstanceCreateInfo info{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
   info.pApplicationInfo = &app;
   VkInstance instance = VK_NULL_HANDLE;
-  if (!create_instance || create_instance(&info, nullptr, &instance) != VK_SUCCESS) {
-    REXLOG_ERROR("Renut: vkCreateInstance (Vulkan 1.2) falhou");
-    if (why) *why = "vulkan-1.2";
+  if (!create_instance) {
+    REXLOG_ERROR("Renut: sem vkCreateInstance");
+    if (why) *why = "vulkan";
     return false;
+  }
+  if (create_instance(&info, nullptr, &instance) != VK_SUCCESS) {
+    app.apiVersion = VK_API_VERSION_1_1;
+    if (create_instance(&info, nullptr, &instance) != VK_SUCCESS) {
+      REXLOG_ERROR("Renut: vkCreateInstance (Vulkan 1.2/1.1) falhou");
+      if (why) *why = "vulkan-1.1";
+      return false;
+    }
   }
 #define SM_VK(name) auto name = reinterpret_cast<PFN_##name>(get_instance_proc(instance, #name))
   SM_VK(vkDestroyInstance);
@@ -271,12 +279,22 @@ bool SwordManRenutDeviceSupported(std::string* why) {
   if (!device) {
     missing = " dispositivo";
   } else {
-    VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
-    VkPhysicalDeviceFeatures2 f{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &f12};
+    // Usar as structs de extensao (VK_EXT_descriptor_indexing, VK_KHR_buffer_device_address, VK_KHR_driver_properties)
+    // em vez de VkPhysicalDeviceVulkan12Features/Properties: funcionam tanto em drivers Vulkan 1.1 com extensoes
+    // (ex. Qualcomm Adreno 619/650 e Mali-G57 Helio G96) quanto em Vulkan 1.2+. O plume_vulkan.cpp usa as mesmas.
+    VkPhysicalDeviceBufferDeviceAddressFeatures bda{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES};
+    VkPhysicalDeviceDescriptorIndexingFeatures di{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES, &bda};
+    VkPhysicalDeviceFeatures2 f{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &di};
     vkGetPhysicalDeviceFeatures2(device, &f);
-    VkPhysicalDeviceVulkan12Properties p12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES};
-    VkPhysicalDeviceProperties2 p{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &p12};
+
+    VkPhysicalDeviceDriverProperties drv{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
+    VkPhysicalDeviceDescriptorIndexingProperties dip{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES, &drv};
+    VkPhysicalDeviceProperties2 p{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &dip};
     vkGetPhysicalDeviceProperties2(device, &p);
+
     VkFormatProperties d32s8{};
     vkGetPhysicalDeviceFormatProperties(device, VK_FORMAT_D32_SFLOAT_S8_UINT, &d32s8);
     VkFormatProperties d24s8{};
@@ -286,7 +304,7 @@ bool SwordManRenutDeviceSupported(std::string* why) {
     const auto need = [&](bool ok, const char* what) {
       if (!ok) missing += std::string(" ") + what;
     };
-    need(f12.bufferDeviceAddress, "bufferDeviceAddress");
+    need(bda.bufferDeviceAddress, "bufferDeviceAddress");
     // Point sprites passam ao UBO sem shaderInt64 (renut/0108); sem shaderInt64 e sem BC nativo, a descompressao BC
     // passa automaticamente para CPU (nao precisa de shaderInt64 nem bloqueia o dispositivo).
     renut::gpu::SetPointSpriteUbo(REXCVAR_GET(swordman_renut_point_ubo) || !f.features.shaderInt64);
@@ -295,11 +313,11 @@ bool SwordManRenutDeviceSupported(std::string* why) {
       REXCVAR_SET(swordman_renut_bc_decode, std::string("cpu"));
       REXLOG_INFO("Renut: sem shaderInt64 nem BC nativo; texturas BC descomprimidas na CPU");
     }
-    need(f12.descriptorIndexing && f12.runtimeDescriptorArray && f12.descriptorBindingPartiallyBound &&
-             f12.descriptorBindingVariableDescriptorCount && f12.descriptorBindingSampledImageUpdateAfterBind,
+    need(di.runtimeDescriptorArray && di.descriptorBindingPartiallyBound &&
+             di.descriptorBindingVariableDescriptorCount && di.descriptorBindingSampledImageUpdateAfterBind,
          "descriptorIndexing");
     const uint32_t max_tex_descriptors =
-        std::min(p12.maxDescriptorSetUpdateAfterBindSampledImages, p12.maxPerStageDescriptorUpdateAfterBindSampledImages);
+        std::min(dip.maxDescriptorSetUpdateAfterBindSampledImages, dip.maxPerStageDescriptorUpdateAfterBindSampledImages);
     need(max_tex_descriptors >= 2048, "2048-texturas");
     if (max_tex_descriptors >= 2048) {
       const uint32_t chosen = std::min<uint32_t>(8192u, max_tex_descriptors);
@@ -311,11 +329,11 @@ bool SwordManRenutDeviceSupported(std::string* why) {
     // Identificacao das familias de GPU para afinacao automatica (Mali, Adreno/Qualcomm, Turnip, Xclipse/AMD).
     const bool is_mali = p.properties.vendorID == 0x13B5;
     const bool is_adreno = p.properties.vendorID == 0x5143;
-    const bool is_turnip = p12.driverID == VK_DRIVER_ID_MESA_TURNIP ||
+    const bool is_turnip = drv.driverID == VK_DRIVER_ID_MESA_TURNIP ||
                            std::strstr(p.properties.deviceName, "Turnip") != nullptr;
     const bool is_xclipse = std::strstr(p.properties.deviceName, "Xclipse") != nullptr ||
                             p.properties.vendorID == 0x1002 || p.properties.vendorID == 0x144D;
-    const bool radv_xclipse = is_xclipse && p12.driverID == VK_DRIVER_ID_MESA_RADV;
+    const bool radv_xclipse = is_xclipse && drv.driverID == VK_DRIVER_ID_MESA_RADV;
     // RADV nas Xclipse (Samsung/AMD): BC4/BC5/BC7 emulados pelo driver (convertidos para EAC/BC3, e uma copia de volta
     // devolve o convertido): auto -> descompressao por compute, exata.
     if (radv_xclipse && REXCVAR_GET(swordman_renut_bc_decode) == "auto") {
@@ -323,7 +341,7 @@ bool SwordManRenutDeviceSupported(std::string* why) {
       REXLOG_INFO("Renut: RADV na Xclipse, texturas BC descomprimidas por compute (swordman_renut_bc_decode)");
     } else if (is_xclipse) {
       REXLOG_INFO("Renut: Xclipse (driverID {}, BC nativo {}); profundidade mantida em D32S8",
-                  static_cast<uint32_t>(p12.driverID), f.features.textureCompressionBC ? "sim" : "nao");
+                  static_cast<uint32_t>(drv.driverID), f.features.textureCompressionBC ? "sim" : "nao");
     }
     if (!f.features.textureCompressionBC) {
       REXLOG_INFO("Renut: o driver nao tem texturas BC; descomprimidas no upload (swordman_renut_bc_decode = {})",
@@ -363,9 +381,9 @@ bool SwordManRenutDeviceSupported(std::string* why) {
     REXLOG_INFO("Renut: limites maxBoundDescriptorSets {} maxPerStageDescriptorUpdateAfterBindSampledImages {} "
                 "maxDescriptorSetUpdateAfterBindSampledImages {} maxPerStageUpdateAfterBindResources {} "
                 "maxDescriptorSetUpdateAfterBindUniformBuffersDynamic {} maxPushConstantsSize {}",
-                p.properties.limits.maxBoundDescriptorSets, p12.maxPerStageDescriptorUpdateAfterBindSampledImages,
-                p12.maxDescriptorSetUpdateAfterBindSampledImages, p12.maxPerStageUpdateAfterBindResources,
-                p12.maxDescriptorSetUpdateAfterBindUniformBuffersDynamic, p.properties.limits.maxPushConstantsSize);
+                p.properties.limits.maxBoundDescriptorSets, dip.maxPerStageDescriptorUpdateAfterBindSampledImages,
+                dip.maxDescriptorSetUpdateAfterBindSampledImages, dip.maxPerStageUpdateAfterBindResources,
+                dip.maxDescriptorSetUpdateAfterBindUniformBuffersDynamic, p.properties.limits.maxPushConstantsSize);
     REXLOG_INFO("Renut: {} (Vulkan {}.{}), geometryShader {}", p.properties.deviceName,
                 VK_API_VERSION_MAJOR(p.properties.apiVersion), VK_API_VERSION_MINOR(p.properties.apiVersion),
                 f.features.geometryShader ? "sim" : "nao (retangulos e point sprites ficam errados)");

@@ -35,7 +35,8 @@ object LogExporter {
         appendLine("Dragon Fury ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
         appendLine("Aparelho: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
         appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-        appendLine("SoC: ${DriverRepository.socName()}  Adreno: ${DriverRepository.isAdreno()}")
+        val gpu = DriverRepository.gpuProfile(forceRefresh = true)
+        appendLine("SoC: ${DriverRepository.socName()}  GPU: ${gpu.label} (${gpu.vendor}/${gpu.tier}${if (gpu.isBifrost) "/Bifrost" else ""})")
         appendLine("Hardware: ${Build.HARDWARE}  Board: ${Build.BOARD}")
         SystemCheck.ram().let { appendLine("RAM: ${it.totalMb} MB no total, ${it.availableMb} MB disponiveis agora") }
         SystemCheck.cpu().let { appendLine("CPU ARMv8.2 (atomics): ${if (it.armv82) "sim" else "NAO (${it.coresWithoutAtomics}/${it.cores} nucleos)"}  Features: ${it.features}") }
@@ -91,6 +92,9 @@ object LogExporter {
                 ?.forEach { putFile("logs/capture/${it.name}", it) }
             for (g in Game.entries) putFile(g.tomlName, java.io.File(AppPaths.appDir, g.tomlName))
             putFile("cvars.txt", File(AppPaths.appDir, "cvars.txt"))
+            for (diag in listOf("renut_support.txt", "gpu_lost.txt", "gpu_bindings.txt", "gpu_maps.txt")) {
+                putFile(diag, File(AppPaths.appDir, diag))
+            }
             File(AppPaths.appDir, "cache").takeIf { it.isDirectory }?.walkTopDown()
                 ?.filter { it.isFile && it.extension == "log" }
                 ?.forEach { putFile("cache/${it.name}", it) }

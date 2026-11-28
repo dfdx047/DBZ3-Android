@@ -9,9 +9,14 @@ Installs over 0.7.x without uninstalling: same package and signature, higher ver
 options and imported games stay. Universal APK (ARMv8.2 + ARMv8.0).
 
 ### Performance & GPUs (Mali, Adreno & Xclipse)
-- **Wider Renut GPU compatibility** (patch `renut/0212`): dynamic bindless texture descriptor table
-  (2048–8192 slots instead of requiring 8192), automatic CPU BC texture decode when `shaderInt64` is
-  unavailable, and `D24_UNORM_S8_UINT` depth fallback when a driver lacks `D32_SFLOAT_S8_UINT`.
+- **Wider Renut GPU compatibility** (patch `renut/0212` + `renut_glue.cpp`): queries Vulkan 1.1 extensions
+  (`VK_KHR_buffer_device_address`, `VK_EXT_descriptor_indexing`, `VK_KHR_driver_properties`) instead of
+  Vulkan 1.2-only structs — fixing false Renut rejections on Vulkan 1.1 Adreno 619/650 and Mali-G57/Helio G96
+  drivers — plus dynamic bindless texture descriptor table (2048–8192 slots instead of requiring 8192),
+  automatic CPU BC texture decode when `shaderInt64` is unavailable, and `D24_UNORM_S8_UINT` depth fallback
+  when a driver lacks `D32_SFLOAT_S8_UINT`.
+- **Better crash diagnostics** (`LogExporter`): `Export logs` now also bundles `renut_support.txt`,
+  `gpu_lost.txt`, `gpu_bindings.txt`, `gpu_maps.txt` and the detected GPU tier/model.
 - **Faster Renut across Mali & Adreno**: automatic `D24S8` depth on Mali and Qualcomm stock drivers
   (halving depth bandwidth), bilinear/direct and lazy resolve mips (`0209`/`0210`), kept-open render
   passes (`0211`), and automatic big-core CPU thread pinning (`swordman_renut_cores`, configurable in

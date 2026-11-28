@@ -139,7 +139,7 @@ class LauncherPrefs(context: Context) {
 
     /** Migracao unica: predefinicao inicial por tier da GPU (Mali, Adreno, Xclipse). */
     var gpuPresetApplied: Boolean
-        get() = prefs.getBoolean(KEY_GPU_PRESET, prefs.getBoolean(KEY_MALI_PRESET, false))
+        get() = prefs.getBoolean(KEY_GPU_PRESET, false)
         set(v) = prefs.edit().putBoolean(KEY_GPU_PRESET, v).putBoolean(KEY_MALI_PRESET, v).apply()
 
     /** Migracao unica (0.6.1): filtro de ampliacao bilinear por padrao (o FSR pesa muito). */
